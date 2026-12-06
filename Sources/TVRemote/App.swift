@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 @main
@@ -16,8 +17,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// --preview is a passive screenshot mode: a placeholder token (no Keychain), no
     /// network, and it never takes focus, so keys typed in other apps can't reach it.
     private let previewMode = CommandLine.arguments.contains("--preview")
-    /// --bench measures the real opening, which activates the app.
-    private var activates: Bool { !previewMode || CommandLine.arguments.contains("--bench") }
+    /// --bench measures the real opening, which activates the app; --activate lets a
+    /// preview take focus, to test hover and keys.
+    private var activates: Bool {
+        !previewMode || CommandLine.arguments.contains("--bench") || CommandLine.arguments.contains("--activate")
+    }
     private lazy var model: RemoteModel = {
         let model = RemoteModel(settings: previewMode ? .load(token: "preview") : .load())
         model.offline = previewMode
@@ -27,6 +31,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// open/close animation. The remote's own views paint no window background.
     private let popover = NSPopover()
     private var statusItem: NSStatusItem!
+    private var backdropWatchers: [Any] = []
+    private var transparencyWatcher: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -37,11 +43,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         statusItem.button?.action = #selector(toggle)
 
         popover.behavior = .transient
+        // The remote's backing fill (see Transparency) also reaches under the arrow.
+        popover.hasFullSizeContent = true
         popover.animates = true
         popover.delegate = self
         installEditMenu()
         applyAppearance(model.appearance)
         model.onAppearanceChange = { [weak self] in self?.applyAppearance($0) }
+        // Published values arrive before they are stored, so the new value is passed on.
+        transparencyWatcher = model.$transparency.sink { [weak self] in self?.updateBackdrop(transparency: $0) }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+            object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateBackdrop() }
+        }
 
         HotKey.shared.action = { [weak self] in self?.toggle() }
         model.registerHotKey()
@@ -150,6 +165,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         host.view.layoutSubtreeIfNeeded()
         popover.contentViewController = host
         popover.contentSize = host.view.frame.size
+        // Follows the popover's appearance, which changes live under Automatic.
+        backdropWatchers = [host.view.observe(\.effectiveAppearance) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.updateBackdrop() }
+        }]
+        updateBackdrop()
+    }
+
+    /// Transparency below 1 lays the window background over the popover's glass. It is
+    /// a layer on the hosting view rather than a SwiftUI fill, because the popover
+    /// blends SwiftUI content with its glass, so a fill could never become solid. With
+    /// `hasFullSizeContent` the view, and so the layer, reaches under the arrow too.
+    /// Under Reduce Transparency the system glass is already opaque.
+    private func updateBackdrop(transparency: Double? = nil) {
+        guard let view = popover.contentViewController?.view else { return }
+        let transparency = transparency ?? model.transparency
+        let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        view.wantsLayer = true
+        // Resolved in the popover's appearance, not the app's.
+        view.effectiveAppearance.performAsCurrentDrawingAppearance {
+            view.layer?.backgroundColor = transparency < 1 && !reduce
+                ? NSColor.windowBackgroundColor.withAlphaComponent(1 - transparency).cgColor
+                : nil
+        }
     }
 
     private func close() {

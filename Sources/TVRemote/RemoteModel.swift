@@ -152,15 +152,31 @@ final class RemoteModel: ObservableObject {
         didSet { UserDefaults.standard.set(showOKLabel, forKey: "showOKLabel") }
     }
 
+    /// How much of the popover's Liquid Glass shows through: 1 is the system's own
+    /// glass, 0 is solid. Below 1, a window-background fill is drawn over the glass.
+    /// double(forKey:) also reads a `-transparency 0.5` launch argument, for testing.
+    @Published var transparency = UserDefaults.standard.object(forKey: "transparency") == nil
+        ? 1 : min(1, max(0, UserDefaults.standard.double(forKey: "transparency"))) {
+        didSet { UserDefaults.standard.set(transparency, forKey: "transparency") }
+    }
+
+    /// Controls catch the light where the pointer is, and bloom when pressed.
+    @Published var lightEffects = UserDefaults.standard.object(forKey: "lightEffects") == nil
+        ? true : UserDefaults.standard.bool(forKey: "lightEffects") {
+        didSet { UserDefaults.standard.set(lightEffects, forKey: "lightEffects") }
+    }
+
     /// Changes whenever a look setting does, so Settings can show the live preview.
     var lookSignature: String {
-        "\(scale) \(controlFill) \(showOKLabel)"
+        "\(scale) \(controlFill) \(showOKLabel) \(transparency)"
     }
 
     func resetDeveloperSettings() {
         scale = Self.defaultScale
         controlFill = .subtle
         showOKLabel = true
+        transparency = 1
+        lightEffects = true
         previewing = true
     }
 

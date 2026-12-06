@@ -50,8 +50,17 @@ struct Theme {
         case .strong: return AnyShapeStyle(.tertiary)
         }
     }
-    /// OK, the device icon and Enter: one step stronger than the other controls.
-    var okFill: AnyShapeStyle { fill == .strong ? AnyShapeStyle(.fill) : AnyShapeStyle(.fill.secondary) }
+    /// OK, the device icon and Enter: one step stronger than the other controls, and
+    /// vibrant like them, so they look like the same material on the glass. (The
+    /// `.fill` styles are flat greys that ignore the glass.)
+    var okFill: AnyShapeStyle {
+        if contrast { return AnyShapeStyle(.tertiary) }
+        switch fill {
+        case .subtle: return AnyShapeStyle(.quaternary)
+        case .medium: return AnyShapeStyle(.tertiary)
+        case .strong: return AnyShapeStyle(.secondary.opacity(0.55))
+        }
+    }
     var field: AnyShapeStyle { control }
     /// The sent / error banner over row 1 must hide the header, so it is opaque.
     var banner: AnyShapeStyle { AnyShapeStyle(.background) }
@@ -72,12 +81,16 @@ extension EnvironmentValues {
 /// Increase Contrast.
 struct ControlSurface<S: InsettableShape>: View {
     @Environment(\.theme) private var theme
+    @Environment(\.glassPointer) private var pointer
     let shape: S
     var fill: AnyShapeStyle?
 
     var body: some View {
         shape.fill(fill ?? theme.control)
-            .overlay { PressHighlight(shape: shape) }
+            .overlay {
+                // With light effects on, a press blooms instead of brightening flat.
+                if let pointer { GlassLightLayer(pointer: pointer) } else { PressHighlight(shape: shape) }
+            }
             .overlay {
                 if theme.contrast { shape.strokeBorder(theme.secondary, lineWidth: 1) }
             }

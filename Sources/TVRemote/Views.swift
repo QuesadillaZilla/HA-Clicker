@@ -144,6 +144,7 @@ struct RemoteView: View {
     @State private var unlight: Task<Void, Never>?
     @State private var pressedArrow: RemoteKey?
     @State private var unpress: Task<Void, Never>?
+    @StateObject private var pointer = GlassPointer()
 
     var body: some View {
         VStack(spacing: 14) {
@@ -159,6 +160,8 @@ struct RemoteView: View {
             }
         }
         .environment(\.litKey, litKey)
+        // The preview copy beside Settings never has the pointer over it.
+        .tracksGlassPointer(model.lightEffects && !preview ? pointer : nil)
         .onDisappear(perform: stopKeyboard)
         // Only while the popover is open: the view stays alive while it is closed, and
         // keys typed then must not reach the TV.
@@ -359,15 +362,10 @@ struct RemoteView: View {
     private var bottomRow: some View {
         HStack(spacing: 0) {
             Button { setTyping(!typing) } label: {
-                // The keyboard turns into an arrow that swings up, ready to collapse.
-                ZStack {
-                    symbol("keyboard", 16)
-                        .rotationEffect(.degrees(typing && !reduceMotion ? -90 : 0))
-                        .opacity(typing ? 0 : 1)
-                    symbol("chevron.up", 17)
-                        .rotationEffect(.degrees(typing || reduceMotion ? 0 : 180))
-                        .opacity(typing ? 1 : 0)
-                }
+                // The keyboard becomes the arrow that collapses it, with the system's
+                // own symbol replacement.
+                symbol(typing ? "chevron.up" : "keyboard", typing ? 17 : 16)
+                    .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace.downUp))
                     .frame(width: 48, height: 48)
                     .controlSurface(Circle())
                     .contentShape(Circle())
