@@ -115,18 +115,25 @@ struct SettingsView: View {
 
     private var remote: some View {
         Section {
+            Picker("Style", selection: $model.style) {
+                ForEach(WindowStyle.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
             Picker("Appearance", selection: Binding(get: { model.appearance }, set: model.setAppearance)) {
                 ForEach(AppearanceChoice.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
-            Slider(value: $model.transparency, in: 0...1) {
-                Text("Transparency")
-            } minimumValueLabel: {
-                Image(systemName: "circle.fill").help("Solid")
-            } maximumValueLabel: {
-                Image(systemName: "circle.dotted").help("Glass")
+            // Only the popover: covering the panel's glass would need its exact shape.
+            if model.style == .popover {
+                Slider(value: $model.transparency, in: 0...1) {
+                    Text("Transparency")
+                } minimumValueLabel: {
+                    Image(systemName: "circle.fill").help("Solid")
+                } maximumValueLabel: {
+                    Image(systemName: "circle.dotted").help("Glass")
+                }
+                .accessibilityValue(percent(model.transparency))
             }
-            .accessibilityValue(percent(model.transparency))
             // Without a step, so the slider has no tick marks; sizes still land on 5% steps.
             Slider(value: Binding(get: { model.scale },
                                   set: { model.scale = ($0 * 20).rounded() / 20 }),
@@ -156,9 +163,10 @@ struct SettingsView: View {
             .buttonStyle(.borderless)
             .controlSize(.small)
         } footer: {
-            note("Changes apply at once. Transparency covers the glass with a solid background; "
-                 + "all the way to the right is the system’s own glass. Light effects make "
-                 + "buttons catch the light under the pointer and glow when pressed.")
+            note("Changes apply at once. Glass panel shows the remote as one piece of Liquid Glass "
+                 + "floating below the menu bar, instead of in a popover. Transparency covers the "
+                 + "popover’s glass with a solid background. Light effects make buttons catch the "
+                 + "light under the pointer and glow when pressed.")
         }
     }
 

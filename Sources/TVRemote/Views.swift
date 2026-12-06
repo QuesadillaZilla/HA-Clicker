@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 /// The popover's contents: the remote, or Settings with a live preview of the remote
@@ -6,17 +7,19 @@ struct RootView: View {
     @ObservedObject var model: RemoteModel
 
     var body: some View {
+        let floating = model.style == .floating
         HStack(alignment: .top, spacing: 12) {
-            if model.showingSettings && model.previewing {
-                RemoteContent(model: model, preview: true)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-            if model.showingSettings {
-                PanelChrome(model: model, scale: 1) { SettingsView(model: model) }
-            } else {
-                RemoteContent(model: model)
-            }
+                if model.showingSettings && model.previewing {
+                    RemoteContent(model: model, preview: true)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+                if model.showingSettings {
+                    PanelChrome(model: model, scale: 1) { SettingsView(model: model) }
+                        .glassPanel(floating, cornerRadius: 26, panel: model.panel)
+                } else {
+                    RemoteContent(model: model)
+                }
         }
         .fixedSize()
     }
@@ -35,6 +38,55 @@ struct RemoteContent: View {
                 .frame(width: Theme.width)
                 .fixedSize()
         }
+        // Concentric with the 48 pt controls inside the 14 pt margin.
+        .glassPanel(model.style == .floating, cornerRadius: (38 * model.scale).rounded(),
+                    panel: model.panel)
+    }
+}
+
+extension View {
+    /// In the Glass panel style, one piece of real Liquid Glass behind this whole
+    /// surface, floating over the desktop, with room around it for its shadow. The
+    /// controls on it stay vibrant fills, since glass can't sit on glass.
+    @ViewBuilder
+    func glassPanel(_ on: Bool, cornerRadius: CGFloat,
+                    panel: CurrentValueSubject<Bool, Never>) -> some View {
+        if on {
+            modifier(GlassPanel(cornerRadius: cornerRadius, panel: panel))
+        } else {
+            self
+        }
+    }
+}
+
+/// The glass panel, which materializes as the window opens and dissolves as it
+/// closes, the way system glass appears, instead of the window fading.
+struct GlassPanel: ViewModifier {
+    let cornerRadius: CGFloat
+    let panel: CurrentValueSubject<Bool, Never>
+    @State private var shown: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(cornerRadius: CGFloat, panel: CurrentValueSubject<Bool, Never>) {
+        self.cornerRadius = cornerRadius
+        self.panel = panel
+        // Settings appearing while open starts out shown, without animating.
+        _shown = State(initialValue: panel.value)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .glassEffect(shown ? .regular : .identity, in: .rect(cornerRadius: cornerRadius))
+            .padding(12)
+            .onReceive(panel) { open in
+                guard open != shown else { return }
+                withAnimation(reduceMotion ? .easeOut(duration: 0.15)
+                              : open ? .smooth(duration: FloatingPanel.materializeIn)
+                              : .smooth(duration: FloatingPanel.materializeOut)) {
+                    shown = open
+                }
+            }
     }
 }
 

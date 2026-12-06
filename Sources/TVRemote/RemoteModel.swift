@@ -160,6 +160,12 @@ final class RemoteModel: ObservableObject {
         didSet { UserDefaults.standard.set(transparency, forKey: "transparency") }
     }
 
+    /// Popover or Floating glass. Applied by the app delegate as it changes.
+    @Published var style = WindowStyle(rawValue: UserDefaults.standard.string(forKey: "windowStyle") ?? "")
+        ?? .popover {
+        didSet { UserDefaults.standard.set(style.rawValue, forKey: "windowStyle") }
+    }
+
     /// Controls catch the light where the pointer is, and bloom when pressed.
     @Published var lightEffects = UserDefaults.standard.object(forKey: "lightEffects") == nil
         ? true : UserDefaults.standard.bool(forKey: "lightEffects") {

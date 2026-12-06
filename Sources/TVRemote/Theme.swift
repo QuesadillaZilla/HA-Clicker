@@ -15,6 +15,14 @@ enum AppearanceChoice: String, CaseIterable, Identifiable {
     }
 }
 
+/// How the remote is shown: in the system popover, or as a panel of real Liquid Glass
+/// floating below the menu bar.
+enum WindowStyle: String, CaseIterable, Identifiable {
+    case popover, floating
+    var id: String { rawValue }
+    var title: String { self == .popover ? "Popover" : "Glass panel" }
+}
+
 /// How strong button fills are, on the popover's glass.
 enum ControlFill: String, CaseIterable, Identifiable {
     case subtle, medium, strong

@@ -3,7 +3,9 @@
 Read [EXPLANATION.md](EXPLANATION.md) for what the app does.
 
 ## State
-- Menu bar app, **System popover only**. Version 0.2.0, bundle ID `local.tvremote`.
+- Menu bar app. Version 0.2.0, bundle ID `local.tvremote`. Two styles (Settings › Remote ›
+  Style): **Popover** (default, the system `NSPopover`) and **Glass panel** (one panel of real
+  Liquid Glass in a borderless window, `FloatingPanel.swift`).
 - `/Applications/TV Remote.app` was installed from the popover-only build.
 - Work after `a341a54` (tag `before-redesign`) is committed on `main`.
 - `backups/` (gitignored) holds earlier app builds and the previous handoff.
@@ -25,7 +27,8 @@ A rebuild can trigger a Keychain prompt, which only the user should answer.
 ## Code (Sources/TVRemote)
 | File | Contents |
 |---|---|
-| `App.swift` | Status item, popover, persistent popover contents, preview and bench modes |
+| `App.swift` | Status item, popover or glass panel, persistent contents moved between them, preview and bench modes |
+| `FloatingPanel.swift` | The Glass panel window: placement under the icon, shows and hides at once while the glass materializes and dissolves (`GlassPanel` in `Views.swift`), closes on click elsewhere, grows downward |
 | `FrameProbe.swift` | Frame timing for `--bench` |
 | `Views.swift` | `RootView`, `PanelChrome` (scale and theme), `RemoteView`, typing expander, key monitor |
 | `Controls.swift` | `HoldButton` (repeat, long press), `GlassResponse` and `PressHighlight` |
@@ -50,13 +53,23 @@ A rebuild can trigger a Keychain prompt, which only the user should answer.
 - `sizingOptions = [.preferredContentSize]` lets the popover follow the SwiftUI size.
 
 ## User decisions (don't bring these back unasked)
-- No floating glass, no separate Settings window, no custom glass window.
+- No separate Settings window.
+- Glass panel style: **one full panel**, never separate floating glass buttons (the user
+  said so explicitly). Controls on the panel are vibrant fills, as on the popover.
 - No Clear glass, tint or haptic feedback.
 - No Clear glass variant. Transparency is a solid fill over the system glass (below).
 - Icons rather than words on Delete and Enter.
 
 ## Design rules
-- The popover is the only glass; controls are vibrant fills, never `.glassEffect`.
+- One glass surface per remote: the popover, or the panel (`glassPanel` in `Views.swift`,
+  `.glassEffect(.regular, in: .rect(cornerRadius: 38 × scale))`). Controls are vibrant fills,
+  never `.glassEffect`. Settings in panel style sits on its own glass card.
+- The Glass panel opens by materializing its glass (`.identity` → `.regular`, 0.35 s smooth)
+  rather than fading the window; it dissolves over 0.22 s, then the window hides. Compared
+  frame by frame against a window fade-and-drop: equally smooth (0 missed frames after the
+  first opening), and it looks like system glass appearing.
+- Transparency applies to the popover only (hidden in panel style): the backdrop layer covers
+  the whole hosting view, which in panel style includes the transparent margin.
 - **Transparency** (Settings › Remote, default 1 = system glass) is a
   `windowBackgroundColor` layer on the hosting view (`updateBackdrop()` in `App.swift`),
   resolved in the popover's appearance. A SwiftUI fill doesn't work: the popover blends
@@ -74,7 +87,7 @@ A rebuild can trigger a Keychain prompt, which only the user should answer.
   popover), and a red/blue chromatic fringe (the user disliked it).
 
 ## Testing
-    "build/TV Remote.app/Contents/MacOS/TVRemote" --preview --open [--show typing|settings|preview] [-appearance light|dark] [-transparency 0...1]
+    "build/TV Remote.app/Contents/MacOS/TVRemote" --preview --open [--show typing|settings|preview] [-appearance light|dark] [-transparency 0...1] [-windowStyle popover|floating]
 
     "build/TV Remote.app/Contents/MacOS/TVRemote" --preview --bench
 
@@ -92,6 +105,9 @@ A rebuild can trigger a Keychain prompt, which only the user should answer.
 - Press highlight, and keyboard expansion without jiggle, on the popover-only build.
 - Transparency with Reduce Transparency and Increase Contrast turned on.
 - Light effects with a real mouse (rendering was checked with an injected pointer).
+- Glass panel: closing on a click elsewhere, the menu bar icon toggling it, and opening with
+  the hotkey while another app is active (one bench run saw the panel lose focus and close
+  itself 235 ms after opening; the rerun was clean).
 - Reduce Transparency, Increase Contrast, multiple displays.
 
 ## Loose ends
