@@ -1,25 +1,54 @@
+<img src="Resources/AppIcon.png" width="128" alt="TV Remote icon">
+
 # TV Remote
 
-macOS menu bar remote for Google TV, through Home Assistant's REST API.
-Needs macOS 26+, Command Line Tools, and the Android TV Remote integration.
+A menu bar remote for Google TV and Android TV on macOS, drawn in Liquid Glass like
+Control Center. It talks to your TV through Home Assistant.
 
-```bash
-./build.sh
-open "build/TV Remote.app"
-```
+## What you need
 
-On first run, enter your Home Assistant URL, a long-lived access token
-(profile > Security) and your two entity IDs. The token is stored in the
-Keychain. Click the TV name to switch TVs, add one, or reopen Settings. All TVs
-share the same Home Assistant server and token; each needs its own entity IDs.
+- A Mac with macOS 26 (Tahoe) or later.
+- [Home Assistant](https://www.home-assistant.io) on your network, with the
+  [Android TV Remote](https://www.home-assistant.io/integrations/androidtv_remote/)
+  integration set up for each TV.
+- To type on the TV: turn on **Enable IME** in that integration's options.
 
-Hold arrows or volume to repeat (these act as soon as you press); hold OK, Back,
-TV/Home or Play/Pause for a long press. The device button switches TVs and opens
-Settings or Quit. Settings has Appearance (Automatic, Light, Dark), launch at login
-and the shortcut that opens the remote (default ⌃⌥⌘R).
+## Install
 
-The keyboard button types live into the text box selected on the TV (needs
-**Enable IME** in the Android TV Remote integration options).
+1. Download `TV-Remote-<version>.dmg` from the
+   [latest release](../../releases/latest).
+2. Open the DMG and drag **TV Remote** into **Applications**.
+3. Open TV Remote. Because the app isn't notarized by Apple, macOS blocks it the first
+   time. Click **Done**, then go to **System Settings › Privacy & Security**. Scroll
+   down and click **Open Anyway** next to TV Remote, then confirm.
+
+   Or, in Terminal:
+
+   ```bash
+   xattr -dr com.apple.quarantine "/Applications/TV Remote.app"
+   ```
+
+The remote lives in the menu bar. Click its icon, or press ⌃⌥⌘R, to open it.
+
+## Set up
+
+On first launch Settings opens beside the remote. Enter:
+
+- **Server**: your Home Assistant address, such as `https://homeassistant.local:8123`.
+  Plain `http://` works only for local, private-network and Tailscale addresses.
+- **Access token**: in Home Assistant, open your profile, go to **Security**, and
+  create a long-lived access token. TV Remote keeps it in your Keychain.
+- **Remote** and **Media player**: the TV's two entity IDs from the Android TV Remote
+  integration, such as `remote.living_room_tv` and `media_player.living_room_tv`.
+
+To add more TVs, click the TV's name on the remote and choose **Add TV…**. All TVs
+share one Home Assistant server.
+
+## Using it
+
+Hold an arrow or a volume key to repeat it. Hold OK, Back, Home or Play to send a long
+press. The keyboard key opens a text box that types live into the field selected on
+the TV.
 
 | Key | Action |
 |---|---|
@@ -27,15 +56,48 @@ The keyboard button types live into the text box selected on the TV (needs
 | Return | Select (Enter while typing) |
 | Esc / Delete | Back (Esc closes the typing area) |
 | Space | Play/Pause |
-| H | TV / Home |
+| H | Home |
 | M | Mute |
 | ⌘↑ ⌘↓ or = - | Volume up / down |
 | ⌘K | Open or close the typing area |
 
-Plain HTTP is accepted only for local, private-network and Tailscale addresses; use
-HTTPS otherwise. The app is ad-hoc signed, so macOS may ask for Keychain access
-after a rebuild.
+The remote hangs from the menu bar as a panel of glass, like Control Center. Settings
+can show it in a popover instead, and has a glass or solid background (and how much of the glass shows
+through), the remote's size, the shortcut that
+opens it, and launch at login.
 
-For screenshots of a fresh build without a Keychain prompt:
-`"build/TV Remote.app/Contents/MacOS/TVRemote" --preview --open [--show typing|settings] [-appearance light|dark]`
-(`--preview` uses a placeholder token, so don't press Save in that mode.)
+## Build from source
+
+You need Xcode 26 with its Metal Toolchain
+(`xcodebuild -downloadComponent MetalToolchain`).
+
+```bash
+./build.sh
+```
+
+```bash
+open "build/TV Remote.app"
+```
+
+`./release.sh` builds a universal app (Apple silicon and Intel) and packages it as a
+DMG in `dist/`.
+
+Builds are signed ad hoc, so after installing a new build macOS may ask once whether
+TV Remote can use its Keychain item.
+
+For screenshots without touching your saved settings:
+`"build/TV Remote.app/Contents/MacOS/TVRemote" --preview --open [--show typing|settings]`
+(`--preview` uses a placeholder token, so don't press Save in that mode).
+
+## Privacy
+
+TV Remote talks only to the Home Assistant server you enter. It has no analytics and
+sends nothing anywhere else.
+
+## License
+
+TV Remote is free software, released under the [GNU General Public License v3.0](LICENSE).
+You can use, study, share and change it. If you distribute a modified version, you must
+release its source under the same license.
+
+Copyright © 2026 QuesadillaZilla

@@ -34,8 +34,9 @@ HomeKit. The iPhone Remote setup through HomeKit Bridge is a separate thing.
   TV as you type; Delete, Enter and dictation are there too.
 - **Several TVs:** switch or add them from the TV name at the top. They share one
   Home Assistant server and token.
-- **Settings:** server, TVs, appearance, open shortcut, launch at login, and **Look**
-  (remote size, button fill, OK label) with a live preview.
+- **Settings:** in a popover beside the working remote: style (popover or Glass panel),
+  background (glass, with its transparency, or solid), size, TVs, server, open shortcut, launch at login.
+- **Errors:** say what went wrong and what to do, with Retry for a press that failed.
 - **Feedback:** a clicked button lights up briefly.
 
 ## Keyboard

@@ -3,16 +3,29 @@
 Read [EXPLANATION.md](EXPLANATION.md) for what the app does.
 
 ## State
-- Menu bar app. Version 0.2.0, bundle ID `local.tvremote`. Two styles (Settings › Remote ›
-  Style): **Popover** (default, the system `NSPopover`) and **Glass panel** (one panel of real
-  Liquid Glass in a borderless window, `FloatingPanel.swift`).
+- Menu bar app. Version 1.0.0, bundle ID `local.tvremote` (kept: changing it would lose
+  everyone's saved settings, Keychain token and login item). Two styles (Settings › Remote ›
+  Style): **Glass panel** (the default since 1.0, the user's call: one panel of real Liquid
+  Glass in a borderless window, `FloatingPanel.swift`, its glass flush with the menu bar's
+  bottom edge) and **Popover** (the system `NSPopover`).
 - `/Applications/TV Remote.app` was installed from the popover-only build.
 - Work after `a341a54` (tag `before-redesign`) is committed on `main`.
 - `backups/` (gitignored) holds earlier app builds and the previous handoff.
+- 1.0 ships one look, **Glyphs** (the user's call): the Regular and Clear glass options,
+  Buttons (fill strength) and Edge highlight are gone. What's left in Settings › Remote:
+  Style, Background (Glass or Solid; under Glass a Transparency slider appears, 10-90%,
+  default 50%, capped at 90% because bare clear glass was unreadable: the user's design),
+  Size, Restore Defaults. Appearance moved to
+  General as "Settings appearance", since the remote is always dark like Control Center.
+- Distribution is open source on GitHub: `./release.sh` builds a universal app and
+  `dist/TV-Remote-<version>.dmg`; README explains Gatekeeper's Open Anyway (ad-hoc signed,
+  not notarized). Licensed GPL-3.0 (`LICENSE`). There's no git remote yet.
 
 ## Build and install
 `./build.sh` makes `build/TV Remote.app` with `swiftc`, and compiles `*.metal` into
-`Contents/Resources/default.metallib`. It needs Xcode (license accepted) and its Metal
+`Contents/Resources/default.metallib`, and copies `Resources/AppIcon.icns` (drawn by
+`swift tools/make-icon.swift Resources/AppIcon.icns`, which also writes the README's PNG).
+`ARCHS="arm64 x86_64" ./build.sh` builds universal. It needs Xcode (license accepted) and its Metal
 Toolchain (`xcodebuild -downloadComponent MetalToolchain`).
 It hides a stale `module.modulemap` with a VFS overlay; SwiftPM does not work here.
 
@@ -27,20 +40,45 @@ A rebuild can trigger a Keychain prompt, which only the user should answer.
 ## Code (Sources/TVRemote)
 | File | Contents |
 |---|---|
-| `App.swift` | Status item, popover or glass panel, persistent contents moved between them, preview and bench modes |
-| `FloatingPanel.swift` | The Glass panel window: placement under the icon, shows and hides at once while the glass materializes and dissolves (`GlassPanel` in `Views.swift`), closes on click elsewhere, grows downward |
+| `App.swift` | Status item, popover or glass panel, a persistent remote in each, Settings popover, screenshot and bench modes |
+| `FloatingPanel.swift` | The Glass panel window: placement under the icon, glass materializes (or the window fades, `PanelAppear`), closes on click elsewhere, grows downward |
 | `FrameProbe.swift` | Frame timing for `--bench` |
 | `Views.swift` | `RootView`, `PanelChrome` (scale and theme), `RemoteView`, typing expander, key monitor |
 | `Controls.swift` | `HoldButton` (repeat, long press), `GlassResponse` and `PressHighlight` |
 | `KeyboardSheet.swift` | Typing area, `TextMirror` live typing, dictation |
 | `SettingsView.swift` | Grouped form: Remote (look, live), TVs, Home Assistant (saved), General; Done or Cancel/Save |
-| `Theme.swift` | `AppearanceChoice`, `ControlFill`, `Theme`, `ControlSurface` |
-| `GlassLight.swift`, `GlassLight.metal` | Light effects: pointer tracking and the shader |
+| `Theme.swift` | `AppearanceChoice`, `WindowStyle`, `GlassTint`, `Theme`, `ControlSurface` |
+| `EdgeSheen.swift`, `EdgeSheen.metal` | The faint fixed sheen on each filled control (always on), and `GlassRim` |
+| `GlassRim.metal` | The rim of the clear glass panel |
 | `RemoteModel.swift` | TVs, settings, serial press queue, key-to-command mapping |
-| `HomeAssistant.swift` | REST calls |
-| `Keychain.swift`, `HotKey.swift`, `HouseIcon.swift` | Token storage, Carbon hotkey, Home icon |
+| `HomeAssistant.swift` | REST calls, and plain-language errors (`explain`, HTTP statuses) |
+| `Keychain.swift`, `HotKey.swift` | Token storage, Carbon hotkey |
 
 ## Keep these (they fix real bugs)
+
+- Settings is a popover of its own (`settingsPopover`, `SettingsRoot`) attached to the
+  left of the remote's glass, in both styles, driven by `showingSettings`. The remote
+  never moves or changes when Settings opens or closes, and keeps working beside it (no
+  preview copy any more). Its key monitor skips only keys typed in Settings' window
+  (`model.settingsWindow`). While both are open the popover is `.applicationDefined` and
+  the panel stays open when Settings takes key (`NSApp.keyWindow == nil` check in
+  `FloatingPanel.resignKey`); the app resigning active closes both.
+- Each style has its own remote (`popoverHost`, `floatingHost`, each `RootView(style:open:)`
+  with its own open subject), kept in its window for good. Switching styles cross-fades:
+  the old window's glass goes as the new one's appears, and Settings is re-attached
+  without animating. `FloatingPanel.drop` = -2 puts the panel's glass exactly on the
+  popover's (checked by blending screenshots of both); the popover's content view reaches
+  14 pt past its glass at the sides, hence the inset on Settings' anchor.
+- Graphite accent (`graphiteAccent()` in App.swift), set in the argument domain so it is
+  never saved.
+- Closing the remote (click away, hotkey, losing focus) also closes Settings, like Cancel,
+  so opening always starts on the remote (`didClose()`; the user asked for this).
+- `popoverDidShow` re-applies the glass style and the background layer on every opening.
+- `didClose()` ignores a close while the remote is open: switching styles closes the
+  old window as the new one opens, and its did-close notice arrives after.
+- `ScaledLayout` animates Size between 5% steps.
+- `FloatingPanel` re-places itself on every resize: the hosting view grows the window
+  rightward on its own, which pushed Settings off screen at large sizes.
 - Popover jiggle: sizes are rounded to whole points (`RevealLayout`, `ScaledLayout`),
   and `popover.animates` is off while open (`popoverDidShow`), restored before closing.
 - The remote is built once (`attachContents()`) and stays in the popover between
@@ -56,38 +94,92 @@ A rebuild can trigger a Keychain prompt, which only the user should answer.
 - No separate Settings window.
 - Glass panel style: **one full panel**, never separate floating glass buttons (the user
   said so explicitly). Controls on the panel are vibrant fills, as on the popover.
-- No Clear glass, tint or haptic feedback.
-- No Clear glass variant. Transparency is a solid fill over the system glass (below).
+- No tint or haptic feedback.
+- No pointer-following light or press glow: tried, the user found it too flashy and not
+  Apple-like. Only the faint, fixed edge highlight stays.
 - Icons rather than words on Delete and Enter.
+- Play is the same colour as Back and Home: its larger size sets it apart (the user's call).
+- Layout is **Play first** (picked from the layout concepts canvas): Mute, TV and Power in the
+  top bar as on the iOS Apple TV Remote; a 260x248 squircle pad (44 pt continuous corners)
+  with stock chevron symbols and an outlined Select circle; Back and Home as
+  64 pt circles around an 80 pt Play; Keyboard and volume as quiet icons (`QuietKey`) that
+  light only while pressed. A press brightens an arrow, grows it 15% and springs it 5 pt
+  outward; Select dips to 90%. Reduce Motion keeps only the colour change.
+- Glyphs looks the same in light and dark mode, like Control Center (dark clear glass, white
+  glyphs). Offered light glass with dark icons for light mode; the user chose to keep it like
+  Control Center.
+- No OK label: the centre button is plain (the option was removed; VoiceOver says Select).
 
 ## Design rules
 - One glass surface per remote: the popover, or the panel (`glassPanel` in `Views.swift`,
-  `.glassEffect(.regular, in: .rect(cornerRadius: 38 × scale))`). Controls are vibrant fills,
-  never `.glassEffect`. Settings in panel style sits on its own glass card.
-- The Glass panel opens by materializing its glass (`.identity` → `.regular`, 0.35 s smooth)
-  rather than fading the window; it dissolves over 0.22 s, then the window hides. Compared
-  frame by frame against a window fade-and-drop: equally smooth (0 missed frames after the
-  first opening), and it looks like system glass appearing.
-- Transparency applies to the popover only (hidden in panel style): the backdrop layer covers
-  the whole hosting view, which in panel style includes the transparent margin.
-- **Transparency** (Settings › Remote, default 1 = system glass) is a
-  `windowBackgroundColor` layer on the hosting view (`updateBackdrop()` in `App.swift`),
-  resolved in the popover's appearance. A SwiftUI fill doesn't work: the popover blends
-  SwiftUI content with its glass, so it never gets solid. `hasFullSizeContent` lets the
-  layer cover the arrow. It can't make the glass clearer than the system's.
-- No painted rims, gradients, hex colours or scale/tilt press animations.
-- OK, the device icon and Enter use a vibrant fill one step stronger than the other
-  controls (`Theme.okFill`); `.fill` styles are flat greys that ignore the glass.
-- **Light effects** (Settings › Remote, on by default): a Metal shader lights each control's
-  rim and surface nearest the pointer and blooms from the click point on a press (in place
-  of the flat press brighten). The pointer is tracked once on `RemoteView` in the "remote"
-  coordinate space (`GlassPointer`); only the light layers observe it. Off under Reduce
-  Motion for the bloom.
+  `.glassEffect(.clear, in: .rect(cornerRadius: 38 × scale))`). Controls are fills or bare
+  glyphs, never `.glassEffect`. Settings is its own popover.
+- The Glass panel's glass appears with the system's materialize transition
+  (`PanelAppear.materialize`, the default): the glass is a layer of its own behind the
+  controls, in a `GlassEffectContainer`, inserted and removed with
+  `.glassEffectTransition(.materialize)` (0.35 s in, 0.25 s out); the window itself shows
+  and hides at once. The controls look the same as with the glass applied to them
+  (compared side by side, Regular and Glyphs). Don't animate one glass from `.identity` to
+  `.regular`: the user saw its edge warp step from frame to frame (clearest left of the
+  keyboard key over a busy background), though the main thread missed no frames.
+  The curve is `.easeInOut`, not a spring: measured at display rate, a spring's first frame
+  popped the warp and its steps were 2-4x less even. Duration matters: 0.3 s and 0.5 s
+  were both rougher than 0.35 s. Flattening the controls (`compositingGroup`), holding
+  the rim back, or starting the glass a frame after the window made no difference.
+  `tools/framerec.swift` (ScreenCaptureKit, every frame of a screen region; compile with
+  `swiftc -O tools/framerec.swift -o /tmp/framerec`, run `framerec x y w h seconds` during
+  `--bench`) and `tools/framerec-analyse.py` score missed frames and roughness per opening;
+  `screencapture -v` drops too many frames to judge smoothness.
+  `-panelAppear fade` instead fades the window with the glass at full strength
+  (`FloatingPanel.fade`), kept to compare against.
+- **Background** and **Transparency** (Settings › Remote; stored as `background` and
+  `transparency`, clamped to 0.1-0.9, default 0.5; `model.effectiveTransparency` is 0 under
+  Solid) work in both styles. Popover: a `windowBackgroundColor`
+  layer on the hosting view (`updateBackdrop()` in `App.swift`), resolved in darkAqua. A
+  SwiftUI fill doesn't work: the popover blends SwiftUI content with its glass, so it never
+  gets solid. `hasFullSizeContent` lets the layer cover the arrow. Glass panel: a rounded
+  fill inside the glass shape (`GlassPanel`), since a layer on the whole view would fill the
+  transparent margin. Off under Reduce Transparency, where the system glass is opaque.
+- The glass is clear glass. Popover: the popover's own `NSGlassEffectView` (the window's
+  frame view's subview) gets `.style = .clear` and darkAqua (`updatePopoverGlass()`, run
+  after each `popover.show`, since every opening makes a new one). Glass panel:
+  `.glassEffect(.clear)`, plus `GlassRim.metal` drawn over the glass: a thin lens rim lit
+  from above-left, the glass's thickness glowing inside the top edge, and a soft shade
+  inside the bottom one.
+- **Glyphs** (picked from the canvas's Control Center row, "Glyphs on clear glass"; the only
+  look since 1.0): only the pad has a fill; every other button has no plate (`GlyphPress`). One icon system (`Glyph` in `Views.swift`),
+  matched to Control Center: stock SF Symbols only, the chevrons included, filled wherever the
+  symbol has a fill (`playpause.fill`, `house.fill`, `speaker.slash.fill`, `keyboard.fill`,
+  `speaker.minus/plus.fill`, `tv.fill`; power and back have none), all semibold, sizes 18 / 22
+  / 28 and 22 for chevrons; the Select ring is the one drawn shape (2.4 stroke). Every glyph
+  uses the same primary ink (Power white, arrows not dimmed). History: a first mix of
+  regular-weight filled and semibold outline symbols with hand-drawn chevrons looked uneven;
+  all-outline looked unlike macOS; this version follows the stock icons. A press shrinks the glyph to 86% and swells a soft
+  blurred disc of light behind it. A faint shadow keeps white glyphs readable over bright
+  windows.
+- Glyphs is drawn as a **Control Center module**, in light mode too: clear glass in the dark
+  appearance (popover: the `NSGlassView`'s `appearance` set to darkAqua in
+  `updatePopoverGlass()`, not while Settings shows; panel: `.environment(\.colorScheme, .dark)`
+  outside `glassPanel` in `RemoteContent`), white content, and the pad as a 14% white wash
+  (`GlassTint.tileWhite`) instead of glass of its own. Tinting light glass grey
+  (`tintColor` / `Glass.tint`) was tried first: it barely darkens at any strength.
+  The popover's background layer is resolved in darkAqua (`updateBackdrop`), or it is a
+  near-white fill under white glyphs (a real bug the user hit in light mode).
+  Benchmarked: no missed frames in either style.
+- No painted rims (except the clear panel's `GlassRim`), gradients, hex colours or scale/tilt press animations.
+- Enter uses a vibrant fill one step stronger than the typing field (`Theme.okFill`);
+  `.fill` styles are flat greys that ignore the glass.
+- The edge sheen (always on since 1.0; was the Edge highlight setting): a static Metal sheen (`EdgeSheen.metal`) along each control's top edge, fainter at the bottom, from
+  the shape's SDF normal; 1.8x in light mode. Presses use the plain `PressHighlight`.
+- Errors say what happened and what to do (`HomeAssistant.explain` for network errors, the
+  HTTP statuses in `send`). A failed press can be resent from the banner's Retry
+  (`model.retryKey`, cleared by any change to `error`); the banner then stays 8 s, not 4.
+  An unreachable server shows "Can’t connect" under the TV's name.
 - Tried and rejected: `.glassEffect` on controls (nested glass draws flat inside the
   popover), and a red/blue chromatic fringe (the user disliked it).
 
 ## Testing
-    "build/TV Remote.app/Contents/MacOS/TVRemote" --preview --open [--show typing|settings|preview] [-appearance light|dark] [-transparency 0...1] [-windowStyle popover|floating]
+    "build/TV Remote.app/Contents/MacOS/TVRemote" --preview --open [--show typing|settings] [-appearance light|dark] [-background glass|solid] [-transparency 0.1...0.9] [-windowStyle popover|floating] [-panelAppear materialize|fade]
 
     "build/TV Remote.app/Contents/MacOS/TVRemote" --preview --bench
 
@@ -102,16 +194,22 @@ A rebuild can trigger a Keychain prompt, which only the user should answer.
 - Capture only the app's window (`screencapture -x -o -l<window id>`).
 
 ## Not yet verified
+
+- With a real mouse: clicking between the remote and Settings in both styles, clicking
+  another app (both close), the hotkey, and the cross-fade when switching Style from
+  Settings (screenshot mode can't switch styles live).
+- Glyphs: the glass panel style (only the popover was captured), its press glow, and frame
+  timing (the display slept during the bench).
 - Press highlight, and keyboard expansion without jiggle, on the popover-only build.
 - Transparency with Reduce Transparency and Increase Contrast turned on.
-- Light effects with a real mouse (rendering was checked with an injected pointer).
+- The Retry button and the new error copy against a real unreachable server.
+- The universal build on an Intel Mac, and the DMG on a Mac that has never run the app
+  (Gatekeeper's Open Anyway, the local-network prompt).
 - Glass panel: closing on a click elsewhere, the menu bar icon toggling it, and opening with
   the hotkey while another app is active (one bench run saw the panel lose focus and close
   itself 235 ms after opening; the rerun was clean).
 - Reduce Transparency, Increase Contrast, multiple displays.
 
 ## Loose ends
-- `LIQUID_GLASS_BRIEF.md` is outdated: it describes window and floating modes.
-- `Prototype/` is an early glass test app; keep or delete.
-- `README.md` overlaps with `EXPLANATION.md`.
+- `README.md` (for users) overlaps with `EXPLANATION.md`.
 - Check `git remote -v` before assuming anything is pushed; nothing has been pushed by the agent.
