@@ -23,7 +23,8 @@ A rebuild can trigger a Keychain prompt, which only the user should answer.
 ## Code (Sources/TVRemote)
 | File | Contents |
 |---|---|
-| `App.swift` | Status item, popover, prebuilt popover contents, preview mode |
+| `App.swift` | Status item, popover, persistent popover contents, preview and bench modes |
+| `FrameProbe.swift` | Frame timing for `--bench` |
 | `Views.swift` | `RootView`, `PanelChrome` (scale and theme), `RemoteView`, typing expander, key monitor |
 | `Controls.swift` | `HoldButton` (repeat, long press), `GlassResponse` and `PressHighlight` |
 | `KeyboardSheet.swift` | Typing area, `TextMirror` live typing, dictation |
@@ -36,8 +37,13 @@ A rebuild can trigger a Keychain prompt, which only the user should answer.
 ## Keep these (they fix real bugs)
 - Popover jiggle: sizes are rounded to whole points (`RevealLayout`, `ScaledLayout`),
   and `popover.animates` is off while open (`popoverDidShow`), restored before closing.
-- Popover contents are built before the click (`prepare()`), so opening doesn't spend
-  frames on setup.
+- The remote is built once (`attachContents()`) and stays in the popover between
+  openings, so opening only shows a view that is already drawn (about 7 ms of main-thread
+  work instead of 20-25, and no dropped frames). It is rebuilt only after closing with
+  Settings open. Because the views stay alive, the keyboard monitor and holds follow
+  `model.panel` (open/closed), not onAppear/onDisappear; don't assign `@Published`
+  values on open, since even an unchanged value redraws the remote.
+- `open()` calls `popover.show` before activating the app, so the animation starts at once.
 - `sizingOptions = [.preferredContentSize]` lets the popover follow the SwiftUI size.
 
 ## User decisions (don't bring these back unasked)
@@ -53,6 +59,11 @@ A rebuild can trigger a Keychain prompt, which only the user should answer.
 ## Testing
     "build/TV Remote.app/Contents/MacOS/TVRemote" --preview --open [--show typing|settings|preview] [-appearance light|dark]
 
+    "build/TV Remote.app/Contents/MacOS/TVRemote" --preview --bench
+
+- `--bench` opens and closes the remote six times (activating the app) and prints, for
+  each, the main-thread time of the call and the display frames missed. The first open
+  after launch costs about 55 ms in macOS itself; a warm-up at launch didn't help.
 - `--preview` skips the Keychain and network and doesn't take focus. It still reads
   saved preferences, so screenshots of Settings show the server address. Don't Save.
 - Stop only the PID you started (`kill $!`), never by name.

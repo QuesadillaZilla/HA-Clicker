@@ -101,6 +101,8 @@ struct HoldButton<Content: View>: View {
                 down ? start() : stop()
             }
             .onDisappear(perform: stop)
+            // Closing the popover hides the button without making it disappear.
+            .onReceive(model.panel) { if !$0 { stop() } }
             // Reachable with Full Keyboard Access.
             .focusable(interactions: .activate)
             .onKeyPress(keys: [.space, .return]) { _ in

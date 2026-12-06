@@ -159,8 +159,12 @@ struct RemoteView: View {
             }
         }
         .environment(\.litKey, litKey)
-        .onAppear { if !preview { startKeyboard() } }
         .onDisappear(perform: stopKeyboard)
+        // Only while the popover is open: the view stays alive while it is closed, and
+        // keys typed then must not reach the TV.
+        .onReceive(model.panel) { open in
+            if open && !preview { startKeyboard() } else { stopKeyboard() }
+        }
         .onChange(of: model.settings.current.id) { closeSheet() }
         .task(id: sent) {
             guard sent != nil else { return }

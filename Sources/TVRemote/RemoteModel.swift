@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import ServiceManagement
 import SwiftUI
@@ -130,6 +131,12 @@ final class RemoteModel: ObservableObject {
 
     /// True while the typing area is expanded below the remote.
     @Published var typing = false
+
+    /// True while the popover is open. The remote's views stay alive between openings,
+    /// so they listen here rather than for onAppear and onDisappear; a view that
+    /// appears gets the current value at once. Not published: opening must not redraw
+    /// the remote.
+    let panel = CurrentValueSubject<Bool, Never>(false)
 
     // Developer settings, applied and saved as they change.
     static let defaultScale = 0.85

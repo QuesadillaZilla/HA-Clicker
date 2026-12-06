@@ -16,6 +16,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// --preview is a passive screenshot mode: a placeholder token (no Keychain), no
     /// network, and it never takes focus, so keys typed in other apps can't reach it.
     private let previewMode = CommandLine.arguments.contains("--preview")
+    /// --bench measures the real opening, which activates the app.
+    private var activates: Bool { !previewMode || CommandLine.arguments.contains("--bench") }
     private lazy var model: RemoteModel = {
         let model = RemoteModel(settings: previewMode ? .load(token: "preview") : .load())
         model.offline = previewMode
@@ -25,9 +27,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// open/close animation. The remote's own views paint no window background.
     private let popover = NSPopover()
     private var statusItem: NSStatusItem!
-    /// The popover's next contents, built and laid out ahead of time, so that no frames
-    /// of the opening animation are spent building them.
-    private var prepared: NSViewController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -47,8 +46,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         HotKey.shared.action = { [weak self] in self?.toggle() }
         model.registerHotKey()
         DispatchQueue.main.async { [weak self] in
-            if self?.prepared == nil { self?.prepare() }
+            guard let self, self.popover.contentViewController == nil else { return }
+            self.attachContents()
         }
+        if CommandLine.arguments.contains("--bench") { bench(round: 0) }
         // For testing and screenshots (with --preview): open the remote at launch.
         if CommandLine.arguments.contains("--open") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
@@ -63,6 +64,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                     if args[i + 1] == "preview" {
                         self.model.showingSettings = true
                         self.model.previewing = true
+                    }
+                }
+            }
+        }
+    }
+
+    /// Testing only (`--bench`): opens and closes the remote a few times, printing the
+    /// frames each animation missed.
+    private let probe = FrameProbe()
+    private func bench(round: Int) {
+        guard round < 6, let button = statusItem.button else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { NSApp.terminate(nil) }
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [self] in
+            probe.start("open \(round)", on: button)
+            let t0 = CACurrentMediaTime()
+            open()
+            let work = (CACurrentMediaTime() - t0) * 1000
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [self] in
+                probe.stop(work: work)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [self] in
+                    probe.start("close \(round)", on: button)
+                    let t1 = CACurrentMediaTime()
+                    close()
+                    let work = (CACurrentMediaTime() - t1) * 1000
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [self] in
+                        probe.stop(work: work)
+                        bench(round: round + 1)
                     }
                 }
             }
@@ -97,29 +127,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func open() {
         guard let button = statusItem.button else { return }
-        model.typing = false
-        if prepared == nil { prepare() }
-        guard let host = prepared else { return }
-        prepared = nil
-        if !previewMode { NSApp.activate(ignoringOtherApps: true) }
-        popover.contentViewController = host
-        host.view.layoutSubtreeIfNeeded()
-        // Measured again: Settings may have changed the look since it was prepared.
-        let size = (host.preferredContentSize == .zero) ? host.view.fittingSize : host.preferredContentSize
-        popover.contentSize = size
+        if popover.contentViewController == nil { attachContents() }
+        // Show first, so the animation starts on this frame; activating the app and
+        // making the popover key don't hold it up.
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-        if !previewMode { popover.contentViewController?.view.window?.makeKey() }
+        model.panel.send(true)
+        if activates {
+            NSApp.activate(ignoringOtherApps: true)
+            popover.contentViewController?.view.window?.makeKey()
+        }
     }
 
-    /// A fresh view for each opening. The popover follows its SwiftUI size as the typing
-    /// area or Settings opens.
-    private func prepare() {
-        model.typing = false
+    /// Builds the remote and puts it in the popover ahead of time. It then stays there
+    /// between openings, so opening only shows a view that is already laid out and
+    /// drawn, instead of building and rendering a new one during the first frames of
+    /// the animation. The popover follows its SwiftUI size as the typing area or
+    /// Settings opens.
+    private func attachContents() {
         let host = NSHostingController(rootView: RootView(model: model))
         host.sizingOptions = [.preferredContentSize]
         host.view.frame.size = host.sizeThatFits(in: CGSize(width: 2000, height: 2000))
         host.view.layoutSubtreeIfNeeded()
-        prepared = host
+        popover.contentViewController = host
+        popover.contentSize = host.view.frame.size
     }
 
     private func close() {
@@ -128,26 +158,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popover.performClose(nil)
     }
 
-    /// Stops holds and the keyboard monitor along with the view.
-    private func tearDown() {
-        model.previewing = false
-        popover.contentViewController = nil
-        // Build the next one once the closing animation is out of the way.
-        DispatchQueue.main.async { [weak self] in
-            guard let self, !self.isOpen, self.prepared == nil else { return }
-            self.prepare()
+    /// Runs once the closing animation has finished. The remote stops holds and its
+    /// keyboard monitor, and comes back as it was first shown.
+    private func didClose() {
+        model.panel.send(false)
+        if model.previewing { model.previewing = false }
+        // Checked first: assigning a published value redraws the remote even if it
+        // doesn't change.
+        if model.typing { model.typing = false }
+        // Settings reads its draft when it appears, so it is rebuilt to start fresh.
+        if model.showingSettings {
+            popover.contentViewController = nil
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !self.isOpen, self.popover.contentViewController == nil else { return }
+                self.attachContents()
+            }
         }
     }
 
     // The popover animates opening and closing, but not size changes while open:
     // SwiftUI already animates the typing area frame by frame, and the popover's own
     // resize animation on top of that moves the whole remote.
-    func popoverDidShow(_ notification: Notification) { popover.animates = false }
+    func popoverDidShow(_ notification: Notification) {
+        probe.mark("didShow")
+        popover.animates = false
+    }
 
     func popoverShouldClose(_ popover: NSPopover) -> Bool {
         popover.animates = true
         return true
     }
 
-    func popoverDidClose(_ notification: Notification) { tearDown() }
+    func popoverDidClose(_ notification: Notification) {
+        probe.mark("didClose")
+        didClose()
+    }
 }
