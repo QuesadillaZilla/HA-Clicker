@@ -19,12 +19,20 @@ YAML
     set -- -vfsoverlay build/overlay.yaml -Xcc -ivfsoverlay -Xcc build/overlay.yaml
 fi
 
-swiftc "$@" -O -parse-as-library -swift-version 5 -target "$(uname -m)-apple-macos26.0" \
-    Sources/TVRemote/*.swift -o "$app/Contents/MacOS/TVRemote"
+# This Mac's architecture, or every one in ARCHS (release.sh builds arm64 and x86_64).
+archs="${ARCHS:-$(uname -m)}"
+for arch in $archs; do
+    swiftc "$@" -O -parse-as-library -swift-version 5 -target "$arch-apple-macos26.0" \
+        Sources/TVRemote/*.swift -o "build/TVRemote-$arch"
+done
+lipo -create $(for arch in $archs; do printf 'build/TVRemote-%s ' "$arch"; done) \
+    -output "$app/Contents/MacOS/TVRemote"
 cp Resources/Info.plist "$app/Contents/"
 # Shaders (the glass light) go into the default library SwiftUI's ShaderLibrary reads.
 # Needs Xcode and its Metal Toolchain: xcodebuild -downloadComponent MetalToolchain
 mkdir -p "$app/Contents/Resources"
+# Made by tools/make-icon.swift.
+cp Resources/AppIcon.icns "$app/Contents/Resources/"
 xcrun -sdk macosx metal -O -std=metal3.1 -mmacosx-version-min=26.0 \
     Sources/TVRemote/*.metal -o "$app/Contents/Resources/default.metallib"
 codesign --force --sign - "$app"
