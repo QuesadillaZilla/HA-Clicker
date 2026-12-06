@@ -5,7 +5,7 @@ Read [EXPLANATION.md](EXPLANATION.md) for what the app does.
 ## State
 - Menu bar app, **System popover only**. Version 0.2.0, bundle ID `local.tvremote`.
 - `/Applications/TV Remote.app` was installed from the popover-only build.
-- Work after `a341a54` (tag `before-redesign`) is committed on branch `popover-only`.
+- Work after `a341a54` (tag `before-redesign`) is committed on `main`.
 - `backups/` (gitignored) holds earlier app builds and the previous handoff.
 
 ## Build and install
@@ -67,4 +67,4 @@ A rebuild can trigger a Keychain prompt, which only the user should answer.
 - `LIQUID_GLASS_BRIEF.md` is outdated: it describes window and floating modes.
 - `Prototype/` is an early glass test app; keep or delete.
 - `README.md` overlaps with `EXPLANATION.md`.
-- `popover-only` is not merged into `main` or pushed.
+- Check `git remote -v` before assuming anything is pushed; nothing has been pushed by the agent.
