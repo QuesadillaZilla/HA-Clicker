@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Settings, shown in the remote's popover: a grouped form like the Mac's own settings.
-/// Opening the look options shows a live preview of the remote beside Settings.
+/// Settings, in a popover of its own beside the remote: a grouped form like the Mac's own
+/// settings. The remote stays open and working beside it, showing each change at once.
 struct SettingsView: View {
     static let width: CGFloat = 400
     /// As tall as the screen allows under the menu bar; the form scrolls the rest.
@@ -52,7 +52,6 @@ struct SettingsView: View {
             footer
         }
         .frame(width: Self.width, height: Self.height)
-        .onChange(of: model.lookSignature) { model.previewing = true }
         .onAppear {
             draft = model.settings
             editing = draft.current.id
@@ -119,25 +118,32 @@ struct SettingsView: View {
                 ForEach(WindowStyle.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
-            Picker("Appearance", selection: Binding(get: { model.appearance }, set: model.setAppearance)) {
-                ForEach(AppearanceChoice.allCases) { Text($0.title).tag($0) }
+            Picker("Background", selection: Binding(get: { model.background },
+                                                    set: { value in withAnimation { model.background = value } })) {
+                ForEach(Background.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
-            // Only the popover: covering the panel's glass would need its exact shape.
-            if model.style == .popover {
-                Slider(value: $model.transparency, in: 0...1) {
+            // Only glass has a transparency to set.
+            if model.background == .glass {
+                Slider(value: $model.transparency,
+                       in: RemoteModel.minTransparency...RemoteModel.maxTransparency) {
                     Text("Transparency")
                 } minimumValueLabel: {
-                    Image(systemName: "circle.fill").help("Solid")
+                    Image(systemName: "circle.fill").help("Less")
                 } maximumValueLabel: {
-                    Image(systemName: "circle.dotted").help("Glass")
+                    Image(systemName: "circle.dotted").help("More")
                 }
                 .accessibilityValue(percent(model.transparency))
             }
             // Without a step, so the slider has no tick marks; sizes still land on 5% steps.
             Slider(value: Binding(get: { model.scale },
-                                  set: { model.scale = ($0 * 20).rounded() / 20 }),
-                   in: 0.6...1.2) {
+                                  set: { value in
+                                      let size = (value * 20).rounded() / 20
+                                      guard size != model.scale else { return }
+                                      // Each 5% step eases into the next instead of jumping.
+                                      withAnimation(.smooth(duration: 0.2)) { model.scale = size }
+                                  }),
+                   in: RemoteModel.minScale...RemoteModel.maxScale) {
                 Text("Size")
             } minimumValueLabel: {
                 Image(systemName: "textformat.size.smaller").help("Smaller")
@@ -145,33 +151,22 @@ struct SettingsView: View {
                 Image(systemName: "textformat.size.larger").help("Larger")
             }
             .accessibilityValue(percent(model.scale))
-            Picker("Buttons", selection: $model.controlFill) {
-                ForEach(ControlFill.allCases) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            Toggle("OK label", isOn: $model.showOKLabel)
-            Toggle("Light effects", isOn: $model.lightEffects)
-        } header: {
             HStack {
-                Text("Remote")
                 Spacer()
-                Button(model.previewing ? "Hide Preview" : "Show Preview") {
-                    model.previewing.toggle()
-                }
-                Button("Reset", action: model.resetDeveloperSettings)
+                Button("Restore Defaults", action: model.restoreDefaults)
             }
-            .buttonStyle(.borderless)
-            .controlSize(.small)
+        } header: {
+            Text("Remote")
         } footer: {
-            note("Changes apply at once. Glass panel shows the remote as one piece of Liquid Glass "
-                 + "floating below the menu bar, instead of in a popover. Transparency covers the "
-                 + "popover’s glass with a solid background. Light effects make buttons catch the "
-                 + "light under the pointer and glow when pressed.")
+            note("Glass panel hangs the remote from the menu bar, like Control Center.")
         }
     }
 
     private var general: some View {
         Section("General") {
+            Picker("Settings appearance", selection: Binding(get: { model.appearance }, set: model.setAppearance)) {
+                ForEach(AppearanceChoice.allCases) { Text($0.title).tag($0) }
+            }
             Picker("Open remote", selection: Binding(get: { model.hotKey }, set: model.setHotKey)) {
                 ForEach(HotKeyChoice.allCases) { Text($0.title).tag($0) }
             }

@@ -115,13 +115,15 @@ enum RemoteKey: Hashable {
 @MainActor
 final class RemoteModel: ObservableObject {
     @Published var settings: Settings
-    @Published var error: String?
-    /// True while Settings is showing in the remote's popover.
-    @Published var showingSettings: Bool {
-        didSet { if !showingSettings { previewing = false } }
-    }
-    /// Shows a live copy of the remote beside Settings while the look is adjusted.
-    @Published var previewing = false
+    /// Any new error, or none, ends the chance to retry the last one.
+    @Published var error: String? { didSet { retryKey = nil } }
+    /// The press that just failed to reach the TV, which the error banner can retry.
+    /// Set after its error.
+    @Published var retryKey: RemoteKey?
+    /// True while Settings is showing beside the remote.
+    @Published var showingSettings: Bool
+    /// Settings' window while it is open: keys typed there never reach the TV.
+    weak var settingsWindow: NSWindow?
 
     @Published var hotKey = HotKeyChoice(rawValue: UserDefaults.standard.string(forKey: "hotKey") ?? "")
         ?? .controlOptionCommandR
@@ -138,52 +140,48 @@ final class RemoteModel: ObservableObject {
     /// the remote.
     let panel = CurrentValueSubject<Bool, Never>(false)
 
-    // Developer settings, applied and saved as they change.
+    // Look settings, applied and saved as they change.
     static let defaultScale = 0.85
-    @Published var scale = UserDefaults.standard.object(forKey: "scale") as? Double ?? defaultScale {
+    static let minScale = 0.6
+    static let maxScale = 1.2
+    // double(forKey:) also reads a value saved as text, or given as a launch argument.
+    @Published var scale = UserDefaults.standard.object(forKey: "scale") == nil
+        ? defaultScale : min(maxScale, max(minScale, UserDefaults.standard.double(forKey: "scale"))) {
         didSet { UserDefaults.standard.set(scale, forKey: "scale") }
     }
 
-    // Liquid Glass settings, applied and saved as they change.
-    @Published var controlFill = ControlFill(rawValue: UserDefaults.standard.string(forKey: "controlFill") ?? "") ?? .subtle {
-        didSet { UserDefaults.standard.set(controlFill.rawValue, forKey: "controlFill") }
-    }
-    @Published var showOKLabel = UserDefaults.standard.object(forKey: "showOKLabel") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(showOKLabel, forKey: "showOKLabel") }
+    /// Glass or solid behind the controls.
+    @Published var background = Background(rawValue: UserDefaults.standard.string(forKey: "background") ?? "")
+        ?? .glass {
+        didSet { UserDefaults.standard.set(background.rawValue, forKey: "background") }
     }
 
-    /// How much of the popover's Liquid Glass shows through: 1 is the system's own
-    /// glass, 0 is solid. Below 1, a window-background fill is drawn over the glass.
+    /// Under Glass, how much of it shows through the window background laid over it.
+    /// 10-90%: lower is all but solid, which is what Solid is for; higher, bare clear
+    /// glass leaves the glyphs unreadable over a busy background.
     /// double(forKey:) also reads a `-transparency 0.5` launch argument, for testing.
+    static let defaultTransparency = 0.5
+    static let minTransparency = 0.1
+    static let maxTransparency = 0.9
     @Published var transparency = UserDefaults.standard.object(forKey: "transparency") == nil
-        ? 1 : min(1, max(0, UserDefaults.standard.double(forKey: "transparency"))) {
+        ? defaultTransparency
+        : min(maxTransparency, max(minTransparency, UserDefaults.standard.double(forKey: "transparency"))) {
         didSet { UserDefaults.standard.set(transparency, forKey: "transparency") }
     }
 
-    /// Popover or Floating glass. Applied by the app delegate as it changes.
+    /// What the window draws: the glass's transparency, or 0 under Solid.
+    var effectiveTransparency: Double { background == .solid ? 0 : transparency }
+
     @Published var style = WindowStyle(rawValue: UserDefaults.standard.string(forKey: "windowStyle") ?? "")
-        ?? .popover {
+        ?? .floating {
         didSet { UserDefaults.standard.set(style.rawValue, forKey: "windowStyle") }
     }
 
-    /// Controls catch the light where the pointer is, and bloom when pressed.
-    @Published var lightEffects = UserDefaults.standard.object(forKey: "lightEffects") == nil
-        ? true : UserDefaults.standard.bool(forKey: "lightEffects") {
-        didSet { UserDefaults.standard.set(lightEffects, forKey: "lightEffects") }
-    }
-
-    /// Changes whenever a look setting does, so Settings can show the live preview.
-    var lookSignature: String {
-        "\(scale) \(controlFill) \(showOKLabel) \(transparency)"
-    }
-
-    func resetDeveloperSettings() {
+    /// Settings › Remote › Restore Defaults.
+    func restoreDefaults() {
         scale = Self.defaultScale
-        controlFill = .subtle
-        showOKLabel = true
-        transparency = 1
-        lightEffects = true
-        previewing = true
+        background = .glass
+        transparency = Self.defaultTransparency
     }
 
     @Published var appearance = AppearanceChoice(
@@ -287,11 +285,19 @@ final class RemoteModel: ObservableObject {
                 unreachable = false
             } catch {
                 unreachable = error is URLError
-                self.error = error.localizedDescription
+                self.error = (error as? URLError).map(client.explain) ?? error.localizedDescription
+                retryKey = key
             }
         }
         queue = task
         return task
+    }
+
+    /// Sends the press that failed again.
+    func retry() {
+        guard let key = retryKey else { return }
+        error = nil
+        press(key)
     }
 
     private func perform(_ key: RemoteKey, long: Bool, on tv: TV, _ client: HomeAssistant) async throws {

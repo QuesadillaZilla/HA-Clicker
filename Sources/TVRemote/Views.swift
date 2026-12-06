@@ -1,46 +1,49 @@
 import Combine
 import SwiftUI
 
-/// The popover's contents: the remote, or Settings with a live preview of the remote
-/// beside it while the look is being adjusted.
+/// One window's remote. Each style has its own, kept in its own window for good, so
+/// switching styles cross-fades the two windows instead of moving one remote between
+/// them. Settings is a popover of its own beside it (`SettingsRoot`).
 struct RootView: View {
+    @ObservedObject var model: RemoteModel
+    let style: WindowStyle
+    /// Whether this window is open: its keys work only then.
+    let open: CurrentValueSubject<Bool, Never>
+
+    var body: some View {
+        RemoteContent(model: model, style: style, open: open)
+            .fixedSize()
+    }
+}
+
+/// Settings on its own, in the popover beside the remote.
+struct SettingsRoot: View {
     @ObservedObject var model: RemoteModel
 
     var body: some View {
-        let floating = model.style == .floating
-        HStack(alignment: .top, spacing: 12) {
-                if model.showingSettings && model.previewing {
-                    RemoteContent(model: model, preview: true)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-                if model.showingSettings {
-                    PanelChrome(model: model, scale: 1) { SettingsView(model: model) }
-                        .glassPanel(floating, cornerRadius: 26, panel: model.panel)
-                } else {
-                    RemoteContent(model: model)
-                }
-        }
-        .fixedSize()
+        PanelChrome(model: model, scale: 1) { SettingsView(model: model) }
+            .fixedSize()
     }
 }
 
 /// The remote at its chosen size.
 struct RemoteContent: View {
     @ObservedObject var model: RemoteModel
-    /// A display-only copy of the remote.
-    var preview = false
-
+    let style: WindowStyle
+    let open: CurrentValueSubject<Bool, Never>
     var body: some View {
         PanelChrome(model: model, scale: model.scale) {
-            RemoteView(model: model, preview: preview)
+            RemoteView(model: model, open: open)
                 .padding(14)
                 .frame(width: Theme.width)
                 .fixedSize()
         }
         // Concentric with the 48 pt controls inside the 14 pt margin.
-        .glassPanel(model.style == .floating, cornerRadius: (38 * model.scale).rounded(),
-                    panel: model.panel)
+        .glassPanel(style == .floating, cornerRadius: (38 * model.scale).rounded(),
+                    open: open, transparency: model.effectiveTransparency)
+        // Like Control Center: dark clear glass and white glyphs, in light mode too. Outside
+        // the glass, so the glass itself is drawn dark.
+        .environment(\.colorScheme, .dark)
     }
 }
 
@@ -49,44 +52,104 @@ extension View {
     /// surface, floating over the desktop, with room around it for its shadow. The
     /// controls on it stay vibrant fills, since glass can't sit on glass.
     @ViewBuilder
-    func glassPanel(_ on: Bool, cornerRadius: CGFloat,
-                    panel: CurrentValueSubject<Bool, Never>) -> some View {
+    func glassPanel(_ on: Bool, cornerRadius: CGFloat, open: CurrentValueSubject<Bool, Never>,
+                    transparency: Double) -> some View {
         if on {
-            modifier(GlassPanel(cornerRadius: cornerRadius, panel: panel))
+            modifier(GlassPanel(cornerRadius: cornerRadius, open: open, transparency: transparency))
         } else {
             self
         }
     }
 }
 
-/// The glass panel, which materializes as the window opens and dissolves as it
-/// closes, the way system glass appears, instead of the window fading.
+/// How the glass panel appears (`-panelAppear materialize|fade`, for comparing them).
+enum PanelAppear: String {
+    /// The system's own glass materialize transition (`glassEffectTransition`), drawn
+    /// by the system the way its own glass appears.
+    case materialize
+    /// The window fades, with the glass at full strength throughout.
+    case fade
+
+    static let current = PanelAppear(rawValue: UserDefaults.standard.string(forKey: "panelAppear") ?? "")
+        ?? .materialize
+    /// How long the glass takes to appear and to go.
+    static let inDuration: Double = 0.35
+    static let outDuration: Double = 0.25
+}
+
+/// The glass panel. Under `.materialize` the glass is a layer of its own behind the
+/// controls, added as the window opens and removed as it closes with the system's
+/// materialize transition. (Animating one glass from `.identity` to `.regular` stepped
+/// its edge warp from frame to frame.) Under `.fade` it is always at full strength and
+/// the window fades (`FloatingPanel`).
 struct GlassPanel: ViewModifier {
     let cornerRadius: CGFloat
-    let panel: CurrentValueSubject<Bool, Never>
+    let open: CurrentValueSubject<Bool, Never>
+    /// 1 is clear glass; lower lays the window background over it, inside its shape.
+    let transparency: Double
     @State private var shown: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    init(cornerRadius: CGFloat, panel: CurrentValueSubject<Bool, Never>) {
+    init(cornerRadius: CGFloat, open: CurrentValueSubject<Bool, Never>, transparency: Double) {
         self.cornerRadius = cornerRadius
-        self.panel = panel
-        // Settings appearing while open starts out shown, without animating.
-        _shown = State(initialValue: panel.value)
+        self.open = open
+        self.transparency = transparency
+        _shown = State(initialValue: PanelAppear.current == .fade || open.value)
     }
+
+    private var materialize: Bool { PanelAppear.current == .materialize }
+    /// Clear glass, drawn dark as a Control Center module (`GlassTint`); the dark
+    /// appearance comes from `RemoteContent`.
+    private var glass: Glass { .clear }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: cornerRadius) }
 
     func body(content: Content) -> some View {
         content
+            .background {
+                // Under Reduce Transparency the glass is already opaque.
+                if transparency < 1 && !reduceTransparency {
+                    shape.fill(Color(nsColor: .windowBackgroundColor).opacity(1 - transparency))
+                }
+            }
             .opacity(shown ? 1 : 0)
-            .glassEffect(shown ? .regular : .identity, in: .rect(cornerRadius: cornerRadius))
+            .modifier(InlineGlass(on: !materialize, glass: glass, shape: shape))
+            .background {
+                if materialize {
+                    GlassEffectContainer {
+                        if shown {
+                            Color.clear
+                                .glassEffect(glass, in: shape)
+                                .glassEffectTransition(.materialize)
+                        }
+                    }
+                }
+            }
+            // Over the glass, under nothing: the rim stays in the margin around the controls.
+            .overlay {
+                if !reduceTransparency { GlassRim(cornerRadius: cornerRadius).opacity(shown ? 1 : 0) }
+            }
             .padding(12)
-            .onReceive(panel) { open in
-                guard open != shown else { return }
-                withAnimation(reduceMotion ? .easeOut(duration: 0.15)
-                              : open ? .smooth(duration: FloatingPanel.materializeIn)
-                              : .smooth(duration: FloatingPanel.materializeOut)) {
+            .onReceive(open) { open in
+                guard materialize, open != shown else { return }
+                // Ease in and out, not a spring: a spring starts at full speed, so the warp
+                // popped on the first frame, and measured frame by frame the glass's steps
+                // were 2-4x more even this way (`tools/framerec`).
+                let curve = Animation.easeInOut(duration: open ? PanelAppear.inDuration : PanelAppear.outDuration)
+                withAnimation(reduceMotion ? .easeOut(duration: 0.15) : curve) {
                     shown = open
                 }
             }
+    }
+}
+
+/// The fade style's glass, applied to the controls themselves.
+private struct InlineGlass: ViewModifier {
+    let on: Bool
+    let glass: Glass
+    let shape: RoundedRectangle
+    func body(content: Content) -> some View {
+        if on { content.glassEffect(glass, in: shape) } else { content }
     }
 }
 
@@ -100,8 +163,7 @@ struct PanelChrome<Content: View>: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        let theme = Theme(contrast: contrast == .increased,
-                          fill: model.controlFill, okLabel: model.showOKLabel)
+        let theme = Theme(contrast: contrast == .increased)
         ScaledLayout(scale: scale) {
             content
                 .fixedSize()
@@ -171,7 +233,12 @@ private struct Expander<Content: View>: View {
 
 /// Takes the scaled size of its content, which `scaleEffect` alone does not.
 private struct ScaledLayout: Layout {
-    let scale: Double
+    var scale: Double
+    // Animatable, so a size change grows the frame along with the scale effect.
+    var animatableData: Double {
+        get { scale }
+        set { scale = newValue }
+    }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let size = subviews.first?.sizeThatFits(.unspecified) ?? .zero
@@ -184,9 +251,85 @@ private struct ScaledLayout: Layout {
     }
 }
 
+/// A direction on the click wheel.
+enum Direction {
+    case up, down, left, right
+    /// The stock SF Symbol, so the arrows match the other glyphs exactly.
+    var symbol: String {
+        switch self {
+        case .up: "chevron.up"
+        case .down: "chevron.down"
+        case .left: "chevron.left"
+        case .right: "chevron.right"
+        }
+    }
+    var dx: CGFloat { self == .left ? -1 : self == .right ? 1 : 0 }
+    var dy: CGFloat { self == .up ? -1 : self == .down ? 1 : 0 }
+    var key: RemoteKey {
+        switch self {
+        case .up: .up
+        case .down: .down
+        case .left: .left
+        case .right: .right
+        }
+    }
+}
+
+/// A utility key in the bottom row: a glyph at full strength like the others, in a
+/// wide hit area.
+private struct QuietKey: ViewModifier {
+    @Environment(\.theme) private var theme
+
+    func body(content: Content) -> some View {
+        content
+            .foregroundStyle(theme.text)
+            .frame(width: 44, height: 44)
+            .modifier(GlyphPress(shape: Circle()))
+            .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 44)
+            .contentShape(Rectangle())
+    }
+}
+
+/// The icon system, after Control Center: stock SF Symbols only (the chevrons too),
+/// filled wherever the symbol has a filled form, all at one weight, in a few sizes.
+/// The Select ring is the one drawn shape, stroked to match.
+enum Glyph {
+    static let weight: Font.Weight = .semibold
+    static let small: CGFloat = 18   // top bar, keyboard and volume
+    static let medium: CGFloat = 22  // Back and Home
+    static let large: CGFloat = 28   // Play
+    static let chevron: CGFloat = 22
+    /// About the stroke of a semibold symbol at the medium size.
+    static let stroke: CGFloat = 2.4
+}
+
+/// A bare glyph on clear glass, as in Control Center: it dips when pressed while a soft
+/// pool of light swells behind it, then fades. A faint shadow keeps the white glyph
+/// legible over bright windows.
+struct GlyphPress<S: Shape>: ViewModifier {
+    let shape: S
+    @Environment(\.pressLit) private var lit
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(lit && !reduceMotion ? 0.86 : 1)
+            .shadow(color: .black.opacity(0.22), radius: 1.5, y: 1)
+            .background {
+                shape.fill(Color.primary.opacity(0.2))
+                    .blur(radius: 5)
+                    .scaleEffect(lit || reduceMotion ? 1 : 0.6)
+                    .opacity(lit ? 1 : 0)
+                    .allowsHitTesting(false)
+            }
+            .animation(lit ? .spring(response: 0.22, dampingFraction: 0.6) : .easeOut(duration: 0.3), value: lit)
+    }
+}
+
 struct RemoteView: View {
     @ObservedObject var model: RemoteModel
-    var preview = false
+    /// Whether this remote's window is open.
+    let open: CurrentValueSubject<Bool, Never>
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -196,7 +339,6 @@ struct RemoteView: View {
     @State private var unlight: Task<Void, Never>?
     @State private var pressedArrow: RemoteKey?
     @State private var unpress: Task<Void, Never>?
-    @StateObject private var pointer = GlassPointer()
 
     var body: some View {
         VStack(spacing: 14) {
@@ -212,13 +354,11 @@ struct RemoteView: View {
             }
         }
         .environment(\.litKey, litKey)
-        // The preview copy beside Settings never has the pointer over it.
-        .tracksGlassPointer(model.lightEffects && !preview ? pointer : nil)
         .onDisappear(perform: stopKeyboard)
         // Only while the popover is open: the view stays alive while it is closed, and
         // keys typed then must not reach the TV.
-        .onReceive(model.panel) { open in
-            if open && !preview { startKeyboard() } else { stopKeyboard() }
+        .onReceive(open) { open in
+            if open { startKeyboard() } else { stopKeyboard() }
         }
         .onChange(of: model.settings.current.id) { closeSheet() }
         .task(id: sent) {
@@ -227,14 +367,14 @@ struct RemoteView: View {
             if !Task.isCancelled { sent = nil }
         }
         .task(id: model.error) {
-            guard model.error != nil, !preview else { return }
-            try? await Task.sleep(for: .seconds(4))
+            guard model.error != nil else { return }
+            // Longer when there's a Retry button to reach.
+            try? await Task.sleep(for: .seconds(model.retryKey == nil ? 4 : 8))
             if !Task.isCancelled { model.error = nil }
         }
     }
 
-    /// The preview never shows the typing area.
-    private var typing: Bool { model.typing && !preview }
+    private var typing: Bool { model.typing }
 
     /// No bounce: the window's height follows this frame by frame.
     private var expandAnimation: Animation { .spring(duration: reduceMotion ? 0.01 : 0.34, bounce: 0) }
@@ -246,13 +386,20 @@ struct RemoteView: View {
     // MARK: Row 1
 
     private var topRow: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
+            // Mute lives up here, beside the TV, as on the iOS Apple TV Remote.
+            HoldButton(model: model, key: .mute, label: "Mute") {
+                symbol("speaker.slash.fill", Glyph.small)
+                    .frame(width: 48, height: 48)
+                    .modifier(GlyphPress(shape: Circle()))
+                    .contentShape(Circle())
+            }
             deviceButton
             HoldButton(model: model, key: .power, label: "Power") {
-                symbol("power", 20)
-                    .foregroundStyle(theme.destructive)
+                // White like every other glyph, as on the Apple TV Remote.
+                symbol("power", Glyph.small)
                     .frame(width: 48, height: 48)
-                    .controlSurface(Circle())
+                    .modifier(GlyphPress(shape: Circle()))
                     .contentShape(Circle())
             }
         }
@@ -260,30 +407,25 @@ struct RemoteView: View {
 
     private var deviceButton: some View {
         let tv = model.settings.current
-        let subtitle = model.unreachable ? "Not responding" : tv.displaySubtitle
+        let subtitle = model.unreachable ? "Can’t connect" : tv.displaySubtitle
         return Button(action: showDeviceMenu) {
-            HStack(spacing: 10) {
-                symbol("tv", 16)
-                    .frame(width: 36, height: 36)
-                    // Same fill as the OK button.
-                    .controlSurface(Circle(), fill: theme.okFill)
-                VStack(alignment: .leading, spacing: 1) {
-                    // On its own, the name is larger and centred in the button.
-                    Text(tv.name).font(.system(size: subtitle.isEmpty ? 16 : 13, weight: .semibold))
+            // Centred between Mute and Power.
+            HStack(spacing: 6) {
+                symbol("tv.fill", 15)
+                VStack(spacing: 1) {
+                    Text(tv.name).font(.system(size: subtitle.isEmpty ? 14 : 13, weight: .semibold))
                     if !subtitle.isEmpty {
                         Text(subtitle)
-                            .font(.system(size: 11))
+                            .font(.system(size: 10))
                             .foregroundStyle(theme.secondary)
                     }
                 }
                 .lineLimit(1)
-                Spacer(minLength: 0)
-                symbol("chevron.down", 11).foregroundStyle(theme.secondary)
+                symbol("chevron.down", 10).foregroundStyle(theme.secondary)
             }
-            .padding(.leading, 6)
-            .padding(.trailing, 12)
+            .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: 48)
-            .controlSurface(Capsule())
+            .modifier(GlyphPress(shape: Capsule()))
             .contentShape(Capsule())
         }
         .buttonStyle(GlassButtonStyle())
@@ -319,6 +461,13 @@ struct RemoteView: View {
                     .font(.system(size: failed ? 11 : 13, weight: .medium))
                     .lineLimit(2)
                     .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if failed && model.retryKey != nil {
+                    Button("Retry", action: model.retry)
+                        .buttonStyle(.borderless)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(theme.accent)
+                }
             }
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: 48)
@@ -334,24 +483,40 @@ struct RemoteView: View {
 
     // MARK: Wheel and buttons
 
+    /// A squircle rather than a circle: less round, with continuous corners like the
+    /// system's own controls.
+    static let wheelShape = RoundedRectangle(cornerRadius: 44, style: .continuous)
+    /// Presses spring, like the Apple TV Remote's touch surface.
+    private var pressSpring: Animation {
+        reduceMotion ? .easeOut(duration: 0.1) : .spring(response: 0.28, dampingFraction: 0.55)
+    }
+
+    /// Select is an outlined circle, not a filled button: it dips and lights when pressed.
+    private var centre: some View {
+        let pressed = pressedArrow == .select || litKey == .select
+        return HoldButton(model: model, key: .select, label: "Select",
+                          onPressChange: { press(arrow: .select, $0) }) {
+            Circle()
+                .strokeBorder(theme.text, lineWidth: Glyph.stroke)
+                .background(Circle().fill(.quaternary).opacity(pressed ? 1 : 0))
+                .frame(width: 56, height: 56)
+                .scaleEffect(pressed && !reduceMotion ? 0.9 : 1)
+                .animation(pressSpring, value: pressed)
+                .frame(width: 88, height: 88)
+                .contentShape(Circle())
+        }
+    }
+
     private var wheel: some View {
         ZStack {
-            arrow("chevron.up", "Up", .up).offset(y: -82)
-            arrow("chevron.down", "Down", .down).offset(y: 82)
-            arrow("chevron.left", "Left", .left).offset(x: -82)
-            arrow("chevron.right", "Right", .right).offset(x: 82)
-            HoldButton(model: model, key: .select, label: "Select") {
-                Text("OK")
-                    .font(.system(size: 16, weight: .semibold))
-                    .opacity(theme.okLabel ? 1 : 0)
-                    .frame(width: 88, height: 88)
-                    // Sits on the wheel, so it is never a second glass shape.
-                    .controlSurface(Circle(), fill: theme.okFill)
-                    .contentShape(Circle())
-            }
+            arrow(.up, "Up").offset(y: -84)
+            arrow(.down, "Down").offset(y: 84)
+            arrow(.left, "Left").offset(x: -87)
+            arrow(.right, "Right").offset(x: 87)
+            centre
         }
-        .frame(width: 224, height: 224)
-        .controlSurface(Circle())
+        .frame(width: 260, height: 248)
+        .controlSurface(Self.wheelShape)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Click wheel")
     }
@@ -378,86 +543,79 @@ struct RemoteView: View {
         }
     }
 
-    private func arrow(_ name: String, _ label: String, _ key: RemoteKey) -> some View {
-        // A pressed arrow shows its spot on the wheel, the way a segmented control
-        // shows the pressed segment; the wheel itself stays still.
+    private func arrow(_ direction: Direction, _ label: String) -> some View {
+        let key = direction.key
+        // A pressed arrow brightens, grows and springs a few points toward where it
+        // points, as on the Apple TV Remote; the wheel itself stays still.
         let pressed = pressedArrow == key || litKey == key
+        let push: CGFloat = pressed && !reduceMotion ? 5 : 0
         return HoldButton(model: model, key: key, label: label,
                           onPressChange: { press(arrow: key, $0) }) {
-            symbol(name, 17)
-                .foregroundStyle(pressed ? AnyShapeStyle(theme.text) : AnyShapeStyle(theme.arrow))
-                .frame(width: 48, height: 48)
-                .background(Circle().fill(.quaternary).opacity(pressed ? 1 : 0))
-                .contentShape(Circle())
-        }
-    }
-
-    private var transport: some View {
-        HStack(spacing: 10) {
-            capsule("Back", .back) { symbol("arrow.uturn.backward", 18) }
-            capsule("Home", .home) { HouseIcon() }
-            capsule("Play or pause", .playPause) { symbol("playpause", 18) }
-        }
-    }
-
-    private func capsule(_ label: String, _ key: RemoteKey,
-                         @ViewBuilder icon: () -> some View) -> some View {
-        let icon = icon()
-        return HoldButton(model: model, key: key, label: label) {
-            icon
-                .frame(maxWidth: .infinity, minHeight: 52, maxHeight: 52)
-                .controlSurface(Capsule())
-                .contentShape(Capsule())
-        }
-    }
-
-    private var bottomRow: some View {
-        HStack(spacing: 0) {
-            Button { setTyping(!typing) } label: {
-                // The keyboard becomes the arrow that collapses it, with the system's
-                // own symbol replacement.
-                symbol(typing ? "chevron.up" : "keyboard", typing ? 17 : 16)
-                    .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace.downUp))
-                    .frame(width: 48, height: 48)
-                    .controlSurface(Circle())
-                    .contentShape(Circle())
-            }
-            .buttonStyle(GlassButtonStyle())
-            .accessibilityLabel(typing ? "Close keyboard" : "Keyboard")
-            .help(typing ? "Close keyboard (Esc)" : "Keyboard (⌘K)")
-            Spacer()
-            HStack(spacing: 0) {
-                volume("speaker.minus", "Volume down", .volumeDown)
-                theme.hairline.frame(width: 1, height: 24)
-                volume("speaker.plus", "Volume up", .volumeUp)
-            }
-            .controlSurface(Capsule())
-            Spacer()
-            HoldButton(model: model, key: .mute, label: "Mute") {
-                symbol("speaker.slash", 17)
-                    .frame(width: 48, height: 48)
-                    .controlSurface(Circle())
-                    .contentShape(Circle())
-            }
-        }
-    }
-
-    private func volume(_ name: String, _ label: String, _ key: RemoteKey) -> some View {
-        HoldButton(model: model, key: key, label: label) {
-            symbol(name, 17)
-                .frame(width: 64, height: 48)
-                // Its half of the shared capsule lights up.
-                .background(PressHighlight(shape: UnevenRoundedRectangle(
-                    topLeadingRadius: key == .volumeDown ? 24 : 0,
-                    bottomLeadingRadius: key == .volumeDown ? 24 : 0,
-                    bottomTrailingRadius: key == .volumeUp ? 24 : 0,
-                    topTrailingRadius: key == .volumeUp ? 24 : 0)))
+            Image(systemName: direction.symbol)
+                .font(.system(size: Glyph.chevron, weight: Glyph.weight))
+                .foregroundStyle(theme.text)
+                .shadow(color: .black.opacity(0.22), radius: 1.5, y: 1)
+                .scaleEffect(pressed && !reduceMotion ? 1.15 : 1)
+                .offset(x: direction.dx * push, y: direction.dy * push)
+                .animation(pressSpring, value: pressed)
+                .frame(width: 56, height: 56)
                 .contentShape(Rectangle())
         }
     }
 
+    /// Play is the largest key, between Back and Home, as on the iOS Apple TV Remote.
+    private var transport: some View {
+        HStack(spacing: 0) {
+            round("Back", .back, 64) { symbol("arrow.uturn.backward", Glyph.medium) }
+            Spacer()
+            round("Play or pause", .playPause, 80) {
+                symbol("playpause.fill", Glyph.large)
+            }
+            Spacer()
+            round("Home", .home, 64) {
+                symbol("house.fill", Glyph.medium)
+            }
+        }
+        .padding(.horizontal, 12)
+    }
+
+    private func round(_ label: String, _ key: RemoteKey, _ size: CGFloat,
+                       @ViewBuilder icon: () -> some View) -> some View {
+        let icon = icon()
+        return HoldButton(model: model, key: key, label: label) {
+            icon
+                .frame(width: size, height: size)
+                .modifier(GlyphPress(shape: Circle()))
+                .contentShape(Circle())
+        }
+    }
+
+    /// Keyboard and volume, used less, as plain icons that light only while pressed.
+    private var bottomRow: some View {
+        HStack(spacing: 0) {
+            Button { setTyping(!typing) } label: {
+                // The keyboard becomes the system's hide-keyboard symbol, with its own
+                // symbol replacement.
+                symbol(typing ? "keyboard.chevron.compact.down.fill" : "keyboard.fill", Glyph.small)
+                    .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace.downUp))
+                    .modifier(QuietKey())
+            }
+            .buttonStyle(GlassButtonStyle())
+            .accessibilityLabel(typing ? "Close keyboard" : "Keyboard")
+            .help(typing ? "Close keyboard (Esc)" : "Keyboard (⌘K)")
+            HoldButton(model: model, key: .volumeDown, label: "Volume down") {
+                symbol("speaker.minus.fill", Glyph.small).modifier(QuietKey())
+            }
+            HoldButton(model: model, key: .volumeUp, label: "Volume up") {
+                symbol("speaker.plus.fill", Glyph.small).modifier(QuietKey())
+            }
+        }
+    }
+
+    /// Every symbol has one weight, so the strokes match each other and the Select ring
+    /// (`Glyph.stroke`).
     private func symbol(_ name: String, _ size: CGFloat) -> some View {
-        Image(systemName: name).font(.system(size: size))
+        Image(systemName: name).font(.system(size: size, weight: Glyph.weight))
     }
 
     // MARK: Sheet and keyboard
@@ -485,6 +643,9 @@ struct RemoteView: View {
 
     /// Returns true if the event was used.
     private func handle(_ event: NSEvent) -> Bool {
+        // Settings sits beside the remote: keys typed there are its own and never reach
+        // the TV. The remote still works while it is open.
+        if let settings = model.settingsWindow, event.window === settings { return false }
         let flags = event.modifierFlags.intersection([.command, .control, .option])
         var key: RemoteKey?
         if flags == .command {

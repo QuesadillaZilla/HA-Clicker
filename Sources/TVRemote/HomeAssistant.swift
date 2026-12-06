@@ -8,6 +8,24 @@ struct HomeAssistant {
         let errorDescription: String?
     }
 
+    /// What went wrong reaching Home Assistant, and what to do about it.
+    func explain(_ error: URLError) -> String {
+        let host = baseURL.host() ?? "the server"
+        switch error.code {
+        case .timedOut:
+            return "Home Assistant didn’t answer in time. Check that it’s running."
+        case .cannotFindHost, .dnsLookupFailed:
+            return "Can’t find \(host). Check the server address in Settings."
+        case .notConnectedToInternet, .networkConnectionLost:
+            return "Your Mac is offline. Check its network connection."
+        case .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateHasUnknownRoot,
+             .serverCertificateNotYetValid, .secureConnectionFailed:
+            return "Can’t make a secure connection to \(host). Check the server address in Settings."
+        default:
+            return "Can’t reach Home Assistant at \(host). Check that your Mac is on the same network."
+        }
+    }
+
     func call(_ domain: String, _ service: String, _ data: [String: Any]) async throws {
         var request = makeRequest("api/services/\(domain)/\(service)")
         request.httpMethod = "POST"
@@ -20,7 +38,7 @@ struct HomeAssistant {
         let data = try await send(makeRequest("api/states/\(entity)"))
         let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         guard let state = json?["state"] as? String else {
-            throw Failure(errorDescription: "Unexpected reply from Home Assistant")
+            throw Failure(errorDescription: "Home Assistant sent a reply TV Remote doesn’t understand. Check the entity IDs in Settings.")
         }
         return (state, json?["attributes"] as? [String: Any] ?? [:])
     }
@@ -37,9 +55,12 @@ struct HomeAssistant {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         switch status {
         case 200..<300: return data
-        case 401: throw Failure(errorDescription: "Token rejected (401)")
-        case 404: throw Failure(errorDescription: "Not found (404). Check the entity IDs.")
-        default: throw Failure(errorDescription: "Home Assistant returned \(status)")
+        case 401, 403:
+            throw Failure(errorDescription: "Home Assistant didn’t accept the access token. Make a new one and paste it in Settings.")
+        case 404:
+            throw Failure(errorDescription: "Home Assistant doesn’t know this TV’s entities. Check the entity IDs in Settings.")
+        default:
+            throw Failure(errorDescription: "Home Assistant couldn’t do that (error \(status)). Try again in a moment.")
         }
     }
 }

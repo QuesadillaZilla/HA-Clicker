@@ -6,10 +6,11 @@ import Combine
 /// (`glassPanel`) over whatever is behind the window, so it refracts it.
 @MainActor
 final class FloatingPanel: NSPanel {
-    /// How long the glass takes to materialize and to dissolve (see `GlassPanel`).
-    static let materializeIn: Double = 0.35
-    static let materializeOut: Double = 0.22
-    /// Called as the window starts to close, so the glass can dissolve.
+    /// How long the window takes to fade in and out. The window server composites the
+    /// fade, so the glass and its edge warp stay smooth throughout.
+    static let fadeIn: Double = 0.25
+    static let fadeOut: Double = 0.2
+    /// Called as the window starts to close.
     var willHide: () -> Void = {}
     /// Called once the window has closed, by a click elsewhere or by `hide`.
     var onClose: () -> Void = {}
@@ -19,8 +20,11 @@ final class FloatingPanel: NSPanel {
     private(set) var lastAutoClose = Date.distantPast
     private var sizeWatcher: AnyCancellable?
     private weak var anchor: NSStatusBarButton?
-    /// Gap between the menu bar and the remote.
-    private let drop: CGFloat = 6
+    private var placing = false
+    /// The glass sits this far inside the window (`GlassPanel`'s padding, room for its
+    /// shadow). The window reaches this far above the menu bar's bottom edge so the glass
+    /// touches it, with no gap (the user's call).
+    private let glassInset: CGFloat = 12
 
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 10, height: 10),
@@ -35,6 +39,15 @@ final class FloatingPanel: NSPanel {
         isReleasedWhenClosed = false
         hidesOnDeactivate = false
         animationBehavior = .none
+        // The hosting view also resizes the window itself, keeping its left edge, when
+        // its content grows; re-centre under the icon and keep it on screen.
+        NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification,
+                                               object: self, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, !self.placing else { return }
+                self.place(size: self.frame.size)
+            }
+        }
     }
 
     // Borderless windows can't become key unless they say so; the remote needs keys.
@@ -59,20 +72,48 @@ final class FloatingPanel: NSPanel {
         contentView = nil
     }
 
-    /// Shows the window at once; the glass inside materializes (see `GlassPanel`).
+    /// Shows the window: at once while its glass materializes, or fading in
+    /// (`PanelAppear`).
     func show(below button: NSStatusBarButton) {
         anchor = button
         place(size: contentView?.fittingSize ?? frame.size)
         isOpen = true
+        guard PanelAppear.current == .fade else {
+            alphaValue = 1
+            orderFrontRegardless()
+            return
+        }
+        // From where it is if it was still fading out.
+        if !isVisible { alphaValue = 0 }
         orderFrontRegardless()
+        fade(to: 1, duration: Self.fadeIn)
     }
 
-    /// Lets the glass dissolve, then hides the window and calls `onClose`.
+    private func fade(to alpha: CGFloat, duration: Double, then done: (() -> Void)? = nil) {
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.1 : duration
+            context.timingFunction = CAMediaTimingFunction(name: alpha > 0 ? .easeOut : .easeIn)
+            animator().alphaValue = alpha
+        } completionHandler: { done?() }
+    }
+
+    /// Lets the glass go (`willHide` starts it), then hides the window and calls `onClose`.
     func hide() {
         guard isOpen else { return }
         isOpen = false
         willHide()
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.materializeOut) { [weak self] in
+        let finish = { [weak self] in
+            // Not if it was opened again meanwhile.
+            guard let self, !self.isOpen else { return }
+            self.orderOut(nil)
+            self.onClose()
+        }
+        guard PanelAppear.current == .fade else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + PanelAppear.outDuration) { finish() }
+            return
+        }
+        fade(to: 0, duration: Self.fadeOut) { [weak self] in
+            // Not if it was opened again while fading out.
             guard let self, !self.isOpen else { return }
             self.orderOut(nil)
             self.onClose()
@@ -80,11 +121,12 @@ final class FloatingPanel: NSPanel {
     }
 
     // Like a transient popover: clicking anywhere else closes it. Menus the remote
-    // opens (the TV menu, Settings pickers) don't take key, so they don't close it.
+    // opens (the TV menu, Settings pickers) don't take key, so they don't close it, and
+    // neither does Settings' popover beside it, another of the app's windows.
     override func resignKey() {
         super.resignKey()
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.isOpen, !self.isKeyWindow else { return }
+            guard let self, self.isOpen, !self.isKeyWindow, NSApp.keyWindow == nil else { return }
             self.lastAutoClose = Date()
             self.hide()
         }
@@ -96,16 +138,20 @@ final class FloatingPanel: NSPanel {
         let size = CGSize(width: size.width.rounded(), height: size.height.rounded())
         let screen = anchor?.window?.screen ?? NSScreen.main
         let visible = screen?.visibleFrame ?? .zero
-        var top = visible.maxY - drop
+        // The visible frame starts at the menu bar's bottom edge, which on a Mac with a
+        // notch is lower than the status button's own bounds.
+        let top = visible.maxY + glassInset
         var midX = frame.midX
         if let button = anchor, let window = button.window {
-            let rect = window.convertToScreen(button.convert(button.bounds, to: nil))
-            top = rect.minY - drop
-            midX = rect.midX
+            midX = window.convertToScreen(button.convert(button.bounds, to: nil)).midX
         }
         var x = midX - size.width / 2
         x = min(max(x, visible.minX + 8), visible.maxX - size.width - 8)
-        setFrame(NSRect(x: x.rounded(), y: (top - size.height).rounded(),
-                        width: size.width, height: size.height), display: true)
+        let target = NSRect(x: x.rounded(), y: (top - size.height).rounded(),
+                            width: size.width, height: size.height)
+        guard target != frame else { return }
+        placing = true
+        setFrame(target, display: true)
+        placing = false
     }
 }
