@@ -1,197 +1,455 @@
 import SwiftUI
 
+/// The popover's contents: the remote, or Settings with a live preview of the remote
+/// beside it while the look is being adjusted.
 struct RootView: View {
     @ObservedObject var model: RemoteModel
 
     var body: some View {
-        Group {
+        HStack(alignment: .top, spacing: 12) {
+            if model.showingSettings && model.previewing {
+                RemoteContent(model: model, preview: true)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
             if model.showingSettings {
-                SettingsView(model: model)
+                PanelChrome(model: model, scale: 1) { SettingsView(model: model) }
             } else {
-                RemoteView(model: model)
+                RemoteContent(model: model)
             }
         }
-        .padding(16)
-        .frame(width: 280)
-        .background(Color.black)
-        .environment(\.colorScheme, .dark)
+        .fixedSize()
     }
 }
 
-private let surface = Color(white: 0.12)
+/// The remote at its chosen size.
+struct RemoteContent: View {
+    @ObservedObject var model: RemoteModel
+    /// A display-only copy of the remote.
+    var preview = false
+
+    var body: some View {
+        PanelChrome(model: model, scale: model.scale) {
+            RemoteView(model: model, preview: preview)
+                .padding(14)
+                .frame(width: Theme.width)
+                .fixedSize()
+        }
+    }
+}
+
+/// One surface in the popover, at a given size and with the chosen look. macOS draws
+/// the glass behind it.
+struct PanelChrome<Content: View>: View {
+    @ObservedObject var model: RemoteModel
+    let scale: Double
+    @ViewBuilder let content: Content
+
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let theme = Theme(contrast: contrast == .increased,
+                          fill: model.controlFill, okLabel: model.showOKLabel)
+        ScaledLayout(scale: scale) {
+            content
+                .fixedSize()
+                .scaleEffect(scale)
+        }
+        .foregroundStyle(theme.text)
+        .environment(\.theme, theme)
+        .fixedSize()
+    }
+}
+
+/// Grows its content downward from nothing. Animating the layout itself means the
+/// window sees every intermediate height and grows with it.
+private struct RevealLayout: Layout {
+    var progress: Double
+
+    var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let size = subviews.first?.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)) ?? .zero
+        // Whole points: a fractional height makes the popover round its top edge
+        // differently each frame, which shows as a jiggle.
+        return CGSize(width: size.width, height: (size.height * max(progress, 0)).rounded())
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading,
+                              proposal: ProposedViewSize(width: bounds.width, height: nil))
+    }
+}
+
+/// Reveals its content downward. The content stays until it has collapsed, so the
+/// window can follow it both ways.
+private struct Expander<Content: View>: View {
+    let open: Bool
+    let animation: Animation
+    @ViewBuilder let content: Content
+
+    @State private var mounted = false
+    @State private var progress = 0.0
+
+    var body: some View {
+        RevealLayout(progress: progress) {
+            VStack(spacing: 0) {
+                if mounted { content }
+            }
+        }
+        .mask(Rectangle().padding(-14))
+        .opacity(progress)
+        .onChange(of: open, initial: true) {
+            if open {
+                mounted = true
+                withAnimation(animation) { progress = 1 }
+            } else {
+                withAnimation(animation) {
+                    progress = 0
+                } completion: {
+                    if !open { mounted = false }
+                }
+            }
+        }
+    }
+}
+
+/// Takes the scaled size of its content, which `scaleEffect` alone does not.
+private struct ScaledLayout: Layout {
+    let scale: Double
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let size = subviews.first?.sizeThatFits(.unspecified) ?? .zero
+        return CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center,
+                              proposal: .unspecified)
+    }
+}
 
 struct RemoteView: View {
     @ObservedObject var model: RemoteModel
+    var preview = false
+    @Environment(\.theme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var sent: String?
     @State private var keyMonitor: Any?
-    @State private var typing = false
-    @State private var draft = ""
-    @State private var sending = false
-    @FocusState private var fieldFocused: Bool
+    @State private var litKey: RemoteKey?
+    @State private var unlight: Task<Void, Never>?
+    @State private var pressedArrow: RemoteKey?
+    @State private var unpress: Task<Void, Never>?
 
     var body: some View {
         VStack(spacing: 14) {
-            HStack(spacing: 10) {
-                round("speaker.slash", "Mute", .mute, size: 44)
-                tvMenu
-                round("power", "Power", .power, size: 44)
-            }
-
-            dpad
-
-            HStack {
-                round("playpause", "Play/Pause", .playPause, size: 62)
-                Spacer()
-                round("arrow.uturn.backward", "Back", .back, size: 74)
-                Spacer()
-                round("house", "Home", .home, size: 62)
-            }
-
-            HStack(spacing: 10) {
-                round("speaker.minus", "Volume down", .volumeDown, size: 44)
-                round("speaker.plus", "Volume up", .volumeUp, size: 44)
-                Button { typing.toggle() } label: {
-                    Image(systemName: "keyboard")
-                        .font(.system(size: 15, weight: .medium))
-                        .frame(width: 44, height: 44)
-                        .background(typing ? Color.white.opacity(0.3) : surface, in: Circle())
-                        .contentShape(Circle())
+            topRow.overlay { banner }
+            wheel
+            transport
+            VStack(spacing: 0) {
+                bottomRow
+                Expander(open: typing, animation: expandAnimation) {
+                    KeyboardSheet(model: model, confirm: confirm)
+                        .padding(.top, 14)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Type text")
-                .help("Type text on the TV")
-                Spacer()
-                Button("Quit") { NSApp.terminate(nil) }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-            }
-
-            if typing { textEntry }
-
-            if let error = model.error {
-                Text(error)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .foregroundStyle(.white)
-        .onAppear(perform: startKeyboard)
+        .environment(\.litKey, litKey)
+        .onAppear { if !preview { startKeyboard() } }
         .onDisappear(perform: stopKeyboard)
-    }
-
-    private var tvMenu: some View {
-        Menu {
-            Picker("TV", selection: Binding(get: { model.settings.current.id }, set: model.select)) {
-                ForEach(model.settings.tvs) { Text($0.name).tag($0.id) }
-            }
-            .pickerStyle(.inline)
-            .labelsHidden()
-            Divider()
-            Button("Add TV…", action: model.addTV)
-            Button("Settings…") { model.showingSettings = true }
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "tv")
-                Text(model.settings.current.name).lineLimit(1)
-                Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.secondary)
-            }
-            .font(.headline)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .contentShape(Capsule())
+        .onChange(of: model.settings.current.id) { closeSheet() }
+        .task(id: sent) {
+            guard sent != nil else { return }
+            try? await Task.sleep(for: .milliseconds(1600))
+            if !Task.isCancelled { sent = nil }
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .background(surface, in: Capsule())
-        .help("Choose TV")
-    }
-
-    private var textEntry: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            TextField("Type, then press Return", text: $draft)
-                .textFieldStyle(.roundedBorder)
-                .focused($fieldFocused)
-                .onSubmit(sendText)
-                .onAppear { fieldFocused = true }
-            HStack(spacing: 10) {
-                round("delete.left", "Delete on TV", .delete, size: 36)
-                round("return", "Enter on TV", .enter, size: 36)
-                Spacer()
-                Button("Send", action: sendText)
-                    .disabled(draft.isEmpty || sending)
-            }
-            Text("Select a text box on the TV first.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        .task(id: model.error) {
+            guard model.error != nil, !preview else { return }
+            try? await Task.sleep(for: .seconds(4))
+            if !Task.isCancelled { model.error = nil }
         }
     }
 
-    private func sendText() {
-        let text = draft
-        guard !text.isEmpty, !sending else { return }
-        sending = true
-        Task {
-            await model.press(.text(text)).value
-            // Keep the text if it failed, so it can be retried.
-            if model.error == nil && draft == text { draft = "" }
-            sending = false
-            fieldFocused = true
-        }
+    /// The preview never shows the typing area.
+    private var typing: Bool { model.typing && !preview }
+
+    /// No bounce: the window's height follows this frame by frame.
+    private var expandAnimation: Animation { .spring(duration: reduceMotion ? 0.01 : 0.34, bounce: 0) }
+
+    private func setTyping(_ open: Bool) {
+        withAnimation(expandAnimation) { model.typing = open }
     }
 
-    private var dpad: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 28).fill(surface)
-            arrow("chevron.up", "Up", .up).offset(y: -92)
-            arrow("chevron.down", "Down", .down).offset(y: 92)
-            arrow("chevron.left", "Left", .left).offset(x: -88)
-            arrow("chevron.right", "Right", .right).offset(x: 88)
-            HoldButton(model: model, key: .select) {
-                Circle()
-                    .strokeBorder(Color.white.opacity(0.65), lineWidth: 3)
-                    .frame(width: 60, height: 60)
+    // MARK: Row 1
+
+    private var topRow: some View {
+        HStack(spacing: 8) {
+            deviceButton
+            HoldButton(model: model, key: .power, label: "Power") {
+                symbol("power", 20)
+                    .foregroundStyle(theme.destructive)
+                    .frame(width: 48, height: 48)
+                    .controlSurface(Circle())
                     .contentShape(Circle())
             }
-            .accessibilityLabel("Select")
         }
-        .frame(height: 260)
     }
 
-    private func arrow(_ symbol: String, _ label: String, _ key: RemoteKey) -> some View {
-        HoldButton(model: model, key: key) {
-            Image(systemName: symbol)
-                .font(.system(size: 28, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.65))
-                .frame(width: 70, height: 70)
-                .contentShape(Rectangle())
+    private var deviceButton: some View {
+        let tv = model.settings.current
+        let subtitle = model.unreachable ? "Not responding" : tv.displaySubtitle
+        return Button(action: showDeviceMenu) {
+            HStack(spacing: 10) {
+                symbol("tv", 16)
+                    .frame(width: 36, height: 36)
+                    // Same fill as the OK button.
+                    .controlSurface(Circle(), fill: theme.okFill)
+                VStack(alignment: .leading, spacing: 1) {
+                    // On its own, the name is larger and centred in the button.
+                    Text(tv.name).font(.system(size: subtitle.isEmpty ? 16 : 13, weight: .semibold))
+                    if !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.system(size: 11))
+                            .foregroundStyle(theme.secondary)
+                    }
+                }
+                .lineLimit(1)
+                Spacer(minLength: 0)
+                symbol("chevron.down", 11).foregroundStyle(theme.secondary)
+            }
+            .padding(.leading, 6)
+            .padding(.trailing, 12)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .controlSurface(Capsule())
+            .contentShape(Capsule())
         }
-        .accessibilityLabel(label)
+        .buttonStyle(GlassButtonStyle())
+        .accessibilityLabel("Device: \(tv.name), \(subtitle)")
     }
 
-    private func round(_ symbol: String, _ label: String, _ key: RemoteKey, size: CGFloat) -> some View {
-        HoldButton(model: model, key: key) {
-            Image(systemName: symbol)
-                .font(.system(size: size * 0.34, weight: .medium))
-                .frame(width: size, height: size)
-                .background(surface, in: Circle())
+    private func showDeviceMenu() {
+        let menu = NSMenu()
+        for tv in model.settings.tvs {
+            let item = ActionMenuItem(tv.name) { model.select(tv.id) }
+            item.state = tv.id == model.settings.current.id ? .on : .off
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+        menu.addItem(ActionMenuItem("Add TV…") { model.addTV() })
+        menu.addItem(ActionMenuItem("Settings…") { model.showingSettings = true })
+        menu.addItem(.separator())
+        menu.addItem(ActionMenuItem("Quit TV Remote") { NSApp.terminate(nil) })
+        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+    }
+
+    /// Covers row 1: the typing confirmation, or an error.
+    @ViewBuilder
+    private var banner: some View {
+        if let message = model.error ?? sent.map({ "Sent “\($0)”" }) {
+            let failed = model.error != nil
+            HStack(spacing: 10) {
+                symbol(failed ? "exclamationmark" : "checkmark", 11)
+                    .foregroundStyle(.white)
+                    .frame(width: 22, height: 22)
+                    .background(failed ? theme.destructive : theme.accent, in: Circle())
+                Text(message)
+                    .font(.system(size: failed ? 11 : 13, weight: .medium))
+                    .lineLimit(2)
+                    .truncationMode(.tail)
+            }
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .controlSurface(Capsule(), fill: theme.banner)
+            .help(message)
+            .onTapGesture {
+                model.error = nil
+                sent = nil
+            }
+            .transition(.opacity)
+        }
+    }
+
+    // MARK: Wheel and buttons
+
+    private var wheel: some View {
+        ZStack {
+            arrow("chevron.up", "Up", .up).offset(y: -82)
+            arrow("chevron.down", "Down", .down).offset(y: 82)
+            arrow("chevron.left", "Left", .left).offset(x: -82)
+            arrow("chevron.right", "Right", .right).offset(x: 82)
+            HoldButton(model: model, key: .select, label: "Select") {
+                Text("OK")
+                    .font(.system(size: 16, weight: .semibold))
+                    .opacity(theme.okLabel ? 1 : 0)
+                    .frame(width: 88, height: 88)
+                    // Sits on the wheel, so it is never a second glass shape.
+                    .controlSurface(Circle(), fill: theme.okFill)
+                    .contentShape(Circle())
+            }
+        }
+        .frame(width: 224, height: 224)
+        .controlSurface(Circle())
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Click wheel")
+    }
+
+    private func press(arrow key: RemoteKey, _ down: Bool) {
+        unpress?.cancel()
+        if down {
+            pressedArrow = key
+        } else {
+            // Linger briefly, so a quick click is still visible.
+            unpress = Task {
+                try? await Task.sleep(for: .milliseconds(110))
+                if !Task.isCancelled { pressedArrow = nil }
+            }
+        }
+    }
+
+    private func light(_ key: RemoteKey) {
+        unlight?.cancel()
+        litKey = key
+        unlight = Task {
+            try? await Task.sleep(for: .milliseconds(150))
+            if !Task.isCancelled { litKey = nil }
+        }
+    }
+
+    private func arrow(_ name: String, _ label: String, _ key: RemoteKey) -> some View {
+        // A pressed arrow shows its spot on the wheel, the way a segmented control
+        // shows the pressed segment; the wheel itself stays still.
+        let pressed = pressedArrow == key || litKey == key
+        return HoldButton(model: model, key: key, label: label,
+                          onPressChange: { press(arrow: key, $0) }) {
+            symbol(name, 17)
+                .foregroundStyle(pressed ? AnyShapeStyle(theme.text) : AnyShapeStyle(theme.arrow))
+                .frame(width: 48, height: 48)
+                .background(Circle().fill(.quaternary).opacity(pressed ? 1 : 0))
                 .contentShape(Circle())
         }
-        .accessibilityLabel(label)
-        .help(label)
+    }
+
+    private var transport: some View {
+        HStack(spacing: 10) {
+            capsule("Back", .back) { symbol("arrow.uturn.backward", 18) }
+            capsule("Home", .home) { HouseIcon() }
+            capsule("Play or pause", .playPause) { symbol("playpause", 18) }
+        }
+    }
+
+    private func capsule(_ label: String, _ key: RemoteKey,
+                         @ViewBuilder icon: () -> some View) -> some View {
+        let icon = icon()
+        return HoldButton(model: model, key: key, label: label) {
+            icon
+                .frame(maxWidth: .infinity, minHeight: 52, maxHeight: 52)
+                .controlSurface(Capsule())
+                .contentShape(Capsule())
+        }
+    }
+
+    private var bottomRow: some View {
+        HStack(spacing: 0) {
+            Button { setTyping(!typing) } label: {
+                // The keyboard turns into an arrow that swings up, ready to collapse.
+                ZStack {
+                    symbol("keyboard", 16)
+                        .rotationEffect(.degrees(typing && !reduceMotion ? -90 : 0))
+                        .opacity(typing ? 0 : 1)
+                    symbol("chevron.up", 17)
+                        .rotationEffect(.degrees(typing || reduceMotion ? 0 : 180))
+                        .opacity(typing ? 1 : 0)
+                }
+                    .frame(width: 48, height: 48)
+                    .controlSurface(Circle())
+                    .contentShape(Circle())
+            }
+            .buttonStyle(GlassButtonStyle())
+            .accessibilityLabel(typing ? "Close keyboard" : "Keyboard")
+            .help(typing ? "Close keyboard (Esc)" : "Keyboard (⌘K)")
+            Spacer()
+            HStack(spacing: 0) {
+                volume("speaker.minus", "Volume down", .volumeDown)
+                theme.hairline.frame(width: 1, height: 24)
+                volume("speaker.plus", "Volume up", .volumeUp)
+            }
+            .controlSurface(Capsule())
+            Spacer()
+            HoldButton(model: model, key: .mute, label: "Mute") {
+                symbol("speaker.slash", 17)
+                    .frame(width: 48, height: 48)
+                    .controlSurface(Circle())
+                    .contentShape(Circle())
+            }
+        }
+    }
+
+    private func volume(_ name: String, _ label: String, _ key: RemoteKey) -> some View {
+        HoldButton(model: model, key: key, label: label) {
+            symbol(name, 17)
+                .frame(width: 64, height: 48)
+                // Its half of the shared capsule lights up.
+                .background(PressHighlight(shape: UnevenRoundedRectangle(
+                    topLeadingRadius: key == .volumeDown ? 24 : 0,
+                    bottomLeadingRadius: key == .volumeDown ? 24 : 0,
+                    bottomTrailingRadius: key == .volumeUp ? 24 : 0,
+                    topTrailingRadius: key == .volumeUp ? 24 : 0)))
+                .contentShape(Rectangle())
+        }
+    }
+
+    private func symbol(_ name: String, _ size: CGFloat) -> some View {
+        Image(systemName: name).font(.system(size: size))
+    }
+
+    // MARK: Sheet and keyboard
+
+    private func closeSheet() {
+        setTyping(false)
+    }
+
+    private func confirm(_ text: String) {
+        closeSheet()
+        if !text.isEmpty { sent = text }
     }
 
     private func startKeyboard() {
         stopKeyboard()
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            // Leave shortcuts such as Cmd-Q alone.
-            if !event.modifierFlags.intersection([.command, .control, .option]).isEmpty { return event }
-            // While typing, keys belong to the text field; Esc closes it.
-            if typing {
-                guard event.keyCode == 53 else { return event }
-                typing = false
-                return nil
+            MainActor.assumeIsolated { handle(event) } ? nil : event
+        }
+    }
+
+    private func stopKeyboard() {
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        keyMonitor = nil
+    }
+
+    /// Returns true if the event was used.
+    private func handle(_ event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection([.command, .control, .option])
+        var key: RemoteKey?
+        if flags == .command {
+            switch event.keyCode {
+            case 40: setTyping(!typing); return true         // ⌘K
+            case 126: key = .volumeUp                        // ⌘↑
+            case 125: key = .volumeDown                      // ⌘↓
+            default: return false
             }
-            let key: RemoteKey
+        } else if !flags.isEmpty {
+            return false
+        } else if typing {
+            // While typing, keys belong to the text field; Esc closes the sheet.
+            guard event.keyCode == 53 else { return false }
+            closeSheet()
+            return true
+        } else {
+            // A control focused through Full Keyboard Access handles Space and Return itself.
+            if NSApp.isFullKeyboardAccessEnabled && [36, 49, 76].contains(event.keyCode) { return false }
             switch event.keyCode {
             case 126: key = .up
             case 125: key = .down
@@ -204,180 +462,25 @@ struct RemoteView: View {
             case 46: key = .mute                // M
             case 27: key = .volumeDown          // -
             case 24: key = .volumeUp            // =
-            default: return event
+            default: return false
             }
-            MainActor.assumeIsolated {
-                // Key repeat only for arrows and volume, and never faster than the TV replies.
-                if !event.isARepeat || (key.hold == .repeats && !model.isBusy) { model.press(key) }
-            }
-            return nil
         }
-    }
-
-    private func stopKeyboard() {
-        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
-        keyMonitor = nil
+        guard let key else { return false }
+        light(key)
+        // Key repeat only for arrows and volume, and never faster than the TV replies.
+        if !event.isARepeat || (key.hold == .repeats && !model.isBusy) { model.press(key) }
+        return true
     }
 }
 
-/// Tap sends once. Holding repeats arrows and volume, or long-presses other keys.
-private struct HoldButton<Content: View>: View {
-    let model: RemoteModel
-    let key: RemoteKey
-    @ViewBuilder let label: Content
+private final class ActionMenuItem: NSMenuItem {
+    private var run: () -> Void = {}
 
-    @GestureState private var touching = false
-    @State private var holding: Task<Void, Never>?
-    @State private var held = false
-    @State private var size = CGSize.zero
-
-    var body: some View {
-        label
-            .opacity(touching ? 0.5 : 1)
-            .scaleEffect(touching ? 0.94 : 1)
-            .background(GeometryReader { proxy in
-                Color.clear.onAppear { size = proxy.size }
-            })
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .updating($touching) { _, state, _ in state = true }
-                    .onEnded { value in
-                        // Releasing away from the button cancels the tap.
-                        if !held && CGRect(origin: .zero, size: size).contains(value.location) {
-                            model.press(key)
-                        }
-                    }
-            )
-            // Also fires if the gesture is cancelled, so a repeat cannot get stuck.
-            .onChange(of: touching) { _, down in down ? start() : stop() }
-            .onDisappear(perform: stop)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { model.press(key) }
+    convenience init(_ title: String, run: @escaping () -> Void) {
+        self.init(title: title, action: #selector(fire), keyEquivalent: "")
+        self.run = run
+        target = self
     }
 
-    private func start() {
-        stop()
-        held = false
-        guard key.hold != .none else { return }
-        holding = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(450))
-            if Task.isCancelled { return }
-            held = true
-            if key.hold == .longPress {
-                model.press(key, long: true)
-                return
-            }
-            while !Task.isCancelled {
-                await model.press(key).value
-                if model.error != nil { return }
-                try? await Task.sleep(for: .milliseconds(120))
-            }
-        }
-    }
-
-    private func stop() {
-        holding?.cancel()
-        holding = nil
-    }
-}
-
-private struct Pressable: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .opacity(configuration.isPressed ? 0.5 : 1)
-            .scaleEffect(configuration.isPressed ? 0.94 : 1)
-    }
-}
-
-struct SettingsView: View {
-    @ObservedObject var model: RemoteModel
-    @State private var draft = Settings()
-    @State private var editing = UUID()
-
-    private var index: Int { draft.tvs.firstIndex { $0.id == editing } ?? 0 }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Settings").font(.headline)
-            field("Home Assistant URL", $draft.url)
-            Text("Long-lived access token").font(.caption).foregroundStyle(.secondary)
-            SecureField("", text: $draft.token)
-
-            Divider().padding(.vertical, 4)
-            HStack {
-                Picker("TV", selection: $editing) {
-                    ForEach(draft.tvs) { Text($0.name.isEmpty ? "Unnamed" : $0.name).tag($0.id) }
-                }
-                Button(action: addDraftTV) { Image(systemName: "plus") }
-                    .help("Add TV")
-                    .accessibilityLabel("Add TV")
-                Button(action: removeDraftTV) { Image(systemName: "minus") }
-                    .help("Remove this TV")
-                    .accessibilityLabel("Remove this TV")
-                    .disabled(draft.tvs.count < 2)
-            }
-            field("Name", tvField(\.name))
-            field("Remote entity", tvField(\.remoteEntity))
-            field("Media player entity", tvField(\.playerEntity))
-            Divider().padding(.vertical, 4)
-
-            Picker("Open shortcut", selection: Binding(get: { model.hotKey }, set: model.setHotKey)) {
-                ForEach(HotKeyChoice.allCases) { Text($0.title).tag($0) }
-            }
-            Toggle("Launch at login",
-                   isOn: Binding(get: { model.launchAtLogin }, set: model.setLaunchAtLogin))
-
-            if let error = model.error {
-                Text(error).font(.caption).foregroundStyle(.red)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            HStack {
-                Button("Quit") { NSApp.terminate(nil) }
-                Spacer()
-                if model.settings.client != nil {
-                    Button("Cancel") { model.error = nil; model.showingSettings = false }
-                }
-                Button("Save") {
-                    // The TV being edited becomes the one in use.
-                    draft.selectedID = editing
-                    model.apply(draft)
-                }
-                    .keyboardShortcut(.defaultAction)
-            }
-            .padding(.top, 6)
-        }
-        .textFieldStyle(.roundedBorder)
-        .onAppear {
-            draft = model.settings
-            editing = draft.current.id
-            if model.addingTV {
-                model.addingTV = false
-                addDraftTV()
-            }
-        }
-    }
-
-    private func tvField(_ path: WritableKeyPath<TV, String>) -> Binding<String> {
-        Binding(get: { draft.tvs.indices.contains(index) ? draft.tvs[index][keyPath: path] : "" },
-                set: { if draft.tvs.indices.contains(index) { draft.tvs[index][keyPath: path] = $0 } })
-    }
-
-    private func addDraftTV() {
-        let tv = TV(name: "TV \(draft.tvs.count + 1)", remoteEntity: "remote.", playerEntity: "media_player.")
-        draft.tvs.append(tv)
-        editing = tv.id
-    }
-
-    private func removeDraftTV() {
-        guard draft.tvs.count > 1 else { return }
-        draft.tvs.remove(at: index)
-        editing = draft.tvs[0].id
-    }
-
-    @ViewBuilder
-    private func field(_ title: String, _ text: Binding<String>) -> some View {
-        Text(title).font(.caption).foregroundStyle(.secondary)
-        TextField("", text: text).autocorrectionDisabled()
-    }
+    @objc private func fire() { run() }
 }

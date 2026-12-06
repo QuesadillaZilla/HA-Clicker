@@ -1,11 +1,16 @@
 import Foundation
 import ServiceManagement
+import SwiftUI
 
 struct TV: Codable, Equatable, Identifiable {
     var id = UUID()
     var name = "TV"
     var remoteEntity = "remote.google_tv"
     var playerEntity = "media_player.google_tv"
+    /// Optional so that TVs saved before it existed still load.
+    var subtitle: String?
+
+    var displaySubtitle: String { subtitle ?? "Google TV" }
 }
 
 /// One Home Assistant server and token, shared by any number of TVs.
@@ -51,7 +56,8 @@ struct Settings: Equatable {
         s.url = t(url)
         s.token = t(token)
         s.tvs = tvs.map {
-            TV(id: $0.id, name: t($0.name), remoteEntity: t($0.remoteEntity), playerEntity: t($0.playerEntity))
+            TV(id: $0.id, name: t($0.name), remoteEntity: t($0.remoteEntity), playerEntity: t($0.playerEntity),
+               subtitle: $0.subtitle.map(t))
         }
         return s
     }
@@ -85,10 +91,14 @@ struct Settings: Equatable {
     }
 }
 
-enum RemoteKey {
+enum RemoteKey: Hashable {
     case up, down, left, right, select, back, home, playPause, power, volumeUp, volumeDown, mute
     case delete, enter
     case text(String)
+    case deleteMany(Int)
+
+    /// Arrows and volume act as the button goes down, as do keys with no long press.
+    var firesOnPress: Bool { hold != .longPress }
 
     enum Hold { case none, repeats, longPress }
 
@@ -96,7 +106,7 @@ enum RemoteKey {
         switch self {
         case .up, .down, .left, .right, .volumeUp, .volumeDown, .delete: return .repeats
         case .select, .back, .home, .playPause: return .longPress
-        case .power, .mute, .enter, .text: return .none
+        case .power, .mute, .enter, .text, .deleteMany: return .none
         }
     }
 }
@@ -105,13 +115,59 @@ enum RemoteKey {
 final class RemoteModel: ObservableObject {
     @Published var settings: Settings
     @Published var error: String?
-    @Published var showingSettings: Bool
+    /// True while Settings is showing in the remote's popover.
+    @Published var showingSettings: Bool {
+        didSet { if !showingSettings { previewing = false } }
+    }
+    /// Shows a live copy of the remote beside Settings while the look is adjusted.
+    @Published var previewing = false
 
     @Published var hotKey = HotKeyChoice(rawValue: UserDefaults.standard.string(forKey: "hotKey") ?? "")
         ?? .controlOptionCommandR
     @Published var launchAtLogin = SMAppService.mainApp.status == .enabled
 
     var addingTV = false
+
+    /// True while the typing area is expanded below the remote.
+    @Published var typing = false
+
+    // Developer settings, applied and saved as they change.
+    static let defaultScale = 0.85
+    @Published var scale = UserDefaults.standard.object(forKey: "scale") as? Double ?? defaultScale {
+        didSet { UserDefaults.standard.set(scale, forKey: "scale") }
+    }
+
+    // Liquid Glass settings, applied and saved as they change.
+    @Published var controlFill = ControlFill(rawValue: UserDefaults.standard.string(forKey: "controlFill") ?? "") ?? .subtle {
+        didSet { UserDefaults.standard.set(controlFill.rawValue, forKey: "controlFill") }
+    }
+    @Published var showOKLabel = UserDefaults.standard.object(forKey: "showOKLabel") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showOKLabel, forKey: "showOKLabel") }
+    }
+
+    /// Changes whenever a look setting does, so Settings can show the live preview.
+    var lookSignature: String {
+        "\(scale) \(controlFill) \(showOKLabel)"
+    }
+
+    func resetDeveloperSettings() {
+        scale = Self.defaultScale
+        controlFill = .subtle
+        showOKLabel = true
+        previewing = true
+    }
+
+    @Published var appearance = AppearanceChoice(
+        rawValue: UserDefaults.standard.string(forKey: "appearance") ?? "") ?? .automatic
+    var onAppearanceChange: ((AppearanceChoice) -> Void)?
+    /// True after a request failed to reach Home Assistant at all.
+    @Published var unreachable = false
+
+    func setAppearance(_ choice: AppearanceChoice) {
+        appearance = choice
+        UserDefaults.standard.set(choice.rawValue, forKey: "appearance")
+        onAppearanceChange?(choice)
+    }
 
     private var queue: Task<Void, Never>?
     private var pending = 0
@@ -178,6 +234,9 @@ final class RemoteModel: ObservableObject {
         showingSettings = true
     }
 
+    /// True in --preview (screenshot) mode: presses are ignored.
+    var offline = false
+
     /// Presses are chained so they reach the TV in the order they were made.
     @discardableResult
     func press(_ key: RemoteKey, long: Bool = false) -> Task<Void, Never> {
@@ -187,6 +246,8 @@ final class RemoteModel: ObservableObject {
         let task = Task {
             await previous?.value
             defer { pending -= 1 }
+            // Screenshot mode never talks to Home Assistant.
+            if offline { return }
             guard let client = settings.client else {
                 error = "Add your Home Assistant details in Settings."
                 return
@@ -194,7 +255,9 @@ final class RemoteModel: ObservableObject {
             do {
                 try await perform(key, long: long, on: tv, client)
                 error = nil
+                unreachable = false
             } catch {
+                unreachable = error is URLError
                 self.error = error.localizedDescription
             }
         }
@@ -219,6 +282,10 @@ final class RemoteModel: ObservableObject {
         switch key {
         case .text(let string): try await command("text:\(string)")
         case .delete: try await command("DEL")
+        case .deleteMany(let count):
+            try await client.call("remote", "send_command", [
+                "entity_id": remote, "command": "DEL", "num_repeats": count, "delay_secs": 0.05,
+            ])
         case .enter: try await command("ENTER")
         case .up: try await command("DPAD_UP")
         case .down: try await command("DPAD_DOWN")

@@ -19,7 +19,7 @@ YAML
     set -- -vfsoverlay build/overlay.yaml -Xcc -ivfsoverlay -Xcc build/overlay.yaml
 fi
 
-swiftc "$@" -O -parse-as-library -swift-version 5 -target "$(uname -m)-apple-macos14.0" \
+swiftc "$@" -O -parse-as-library -swift-version 5 -target "$(uname -m)-apple-macos26.0" \
     Sources/TVRemote/*.swift -o "$app/Contents/MacOS/TVRemote"
 cp Resources/Info.plist "$app/Contents/"
 codesign --force --sign - "$app"
