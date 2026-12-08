@@ -62,26 +62,18 @@ extension View {
     }
 }
 
-/// How the glass panel appears (`-panelAppear materialize|fade`, for comparing them).
-enum PanelAppear: String {
-    /// The system's own glass materialize transition (`glassEffectTransition`), drawn
-    /// by the system the way its own glass appears.
-    case materialize
-    /// The window fades, with the glass at full strength throughout.
-    case fade
-
-    static let current = PanelAppear(rawValue: UserDefaults.standard.string(forKey: "panelAppear") ?? "")
-        ?? .materialize
+/// How the glass panel appears: the system's own glass materialize transition
+/// (`glassEffectTransition`), drawn the way its own glass appears.
+enum PanelAppear {
     /// How long the glass takes to appear and to go.
     static let inDuration: Double = 0.35
     static let outDuration: Double = 0.25
 }
 
-/// The glass panel. Under `.materialize` the glass is a layer of its own behind the
-/// controls, added as the window opens and removed as it closes with the system's
-/// materialize transition. (Animating one glass from `.identity` to `.regular` stepped
-/// its edge warp from frame to frame.) Under `.fade` it is always at full strength and
-/// the window fades (`FloatingPanel`).
+/// The glass panel. The glass is a layer of its own behind the controls, added as the
+/// window opens and removed as it closes with the system's materialize transition.
+/// (Animating one glass from `.identity` to `.regular` stepped its edge warp from frame
+/// to frame.)
 struct GlassPanel: ViewModifier {
     let cornerRadius: CGFloat
     let open: CurrentValueSubject<Bool, Never>
@@ -98,10 +90,9 @@ struct GlassPanel: ViewModifier {
         self.open = open
         self.transparency = transparency
         self.blur = blur
-        _shown = State(initialValue: PanelAppear.current == .fade || open.value)
+        _shown = State(initialValue: open.value)
     }
 
-    private var materialize: Bool { PanelAppear.current == .materialize }
     /// Clear glass, drawn dark as a Control Center module (`GlassTint`); the dark
     /// appearance comes from `RemoteContent`.
     private var glass: Glass { .clear }
@@ -116,15 +107,12 @@ struct GlassPanel: ViewModifier {
                 }
             }
             .opacity(shown ? 1 : 0)
-            .modifier(InlineGlass(on: !materialize, glass: glass, shape: shape))
             .background {
-                if materialize {
-                    GlassEffectContainer {
-                        if shown {
-                            Color.clear
-                                .glassEffect(glass, in: shape)
-                                .glassEffectTransition(.materialize)
-                        }
+                GlassEffectContainer {
+                    if shown {
+                        Color.clear
+                            .glassEffect(glass, in: shape)
+                            .glassEffectTransition(.materialize)
                     }
                 }
             }
@@ -142,7 +130,7 @@ struct GlassPanel: ViewModifier {
             }
             .padding(12)
             .onReceive(open) { open in
-                guard materialize, open != shown else { return }
+                guard open != shown else { return }
                 // Ease in and out, not a spring: a spring starts at full speed, so the warp
                 // popped on the first frame, and measured frame by frame the glass's steps
                 // were 2-4x more even this way (`tools/framerec`).
@@ -151,16 +139,6 @@ struct GlassPanel: ViewModifier {
                     shown = open
                 }
             }
-    }
-}
-
-/// The fade style's glass, applied to the controls themselves.
-private struct InlineGlass: ViewModifier {
-    let on: Bool
-    let glass: Glass
-    let shape: RoundedRectangle
-    func body(content: Content) -> some View {
-        if on { content.glassEffect(glass, in: shape) } else { content }
     }
 }
 

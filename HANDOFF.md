@@ -18,8 +18,10 @@ Read [EXPLANATION.md](EXPLANATION.md) for what the app does.
   default 50%, capped at 90% because bare clear glass was unreadable: the user's design),
   Size, Restore Defaults. Appearance moved to
   General as "Settings appearance", since the remote is always dark like Control Center.
-- Distribution is open source on GitHub: `./release.sh` builds a universal app and
-  `dist/TV-Remote-<version>.dmg`; README explains Gatekeeper's Open Anyway (ad-hoc signed,
+- Distribution is open source on GitHub: `./release.sh` (refuses uncommitted changes,
+  checks both architectures and the signature) builds a universal app,
+  `dist/TV-Remote-<version>.dmg` and `dist/notes-<version>.md` (that version's CHANGELOG
+  section); README explains Gatekeeper's Open Anyway (ad-hoc signed,
   not notarized). Licensed GPL-3.0 (`LICENSE`). There's no git remote yet.
 
 ## Build and install
@@ -133,8 +135,6 @@ A rebuild can trigger a Keychain prompt, which only the user should answer.
   `swiftc -O tools/framerec.swift -o /tmp/framerec`, run `framerec x y w h seconds` during
   `--bench`) and `tools/framerec-analyse.py` score missed frames and roughness per opening;
   `screencapture -v` drops too many frames to judge smoothness.
-  `-panelAppear fade` instead fades the window with the glass at full strength
-  (`FloatingPanel.fade`), kept to compare against.
 - **Background** and **Transparency** (Settings › Remote; stored as `background` and
   `transparency`, clamped to 0.1-0.9, default 0.5; `model.effectiveTransparency` is 0 under
   Solid) work in both styles. Popover: a `windowBackgroundColor`
@@ -204,7 +204,10 @@ A rebuild can trigger a Keychain prompt, which only the user should answer.
   popover), and a red/blue chromatic fringe (the user disliked it).
 
 ## Testing
-    "build/TV Remote.app/Contents/MacOS/TVRemote" --preview --open [--show typing|settings] [-appearance light|dark] [-background glass|solid] [-transparency 0.1...0.9] [-windowStyle popover|floating] [-panelAppear materialize|fade]
+The testing launch arguments exist only in debug builds: `DEBUG=1 ./build.sh`. The plain
+build (what gets installed) and `release.sh` leave them out. Swift 6 language mode.
+
+    "build/TV Remote.app/Contents/MacOS/TVRemote" --preview --open [--show typing|settings] [-appearance light|dark] [-background glass|solid] [-transparency 0.1...0.9] [-blur 0...1] [-windowStyle popover|floating]
 
     "build/TV Remote.app/Contents/MacOS/TVRemote" --preview --bench
 

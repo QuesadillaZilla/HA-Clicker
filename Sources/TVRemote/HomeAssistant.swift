@@ -35,7 +35,8 @@ struct HomeAssistant {
         }
     }
 
-    func call(_ domain: String, _ service: String, _ data: [String: Any]) async throws {
+    /// The body is Sendable: requests are sent off the main actor.
+    func call(_ domain: String, _ service: String, _ data: [String: any Sendable]) async throws {
         var request = makeRequest("api/services/\(domain)/\(service)")
         request.httpMethod = "POST"
         request.httpBody = try JSONSerialization.data(withJSONObject: data)

@@ -26,14 +26,20 @@ private func graphiteAccent() {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+    #if DEBUG
     /// --preview is a passive screenshot mode: a placeholder token (no Keychain), no
     /// network, and it never takes focus, so keys typed in other apps can't reach it.
+    /// Testing launch arguments exist only in debug builds (`DEBUG=1 ./build.sh`).
     private let previewMode = CommandLine.arguments.contains("--preview")
     /// --bench measures the real opening, which activates the app; --activate lets a
     /// preview take focus, to test hover and keys.
     private var activates: Bool {
         !previewMode || CommandLine.arguments.contains("--bench") || CommandLine.arguments.contains("--activate")
     }
+    #else
+    private let previewMode = false
+    private let activates = true
+    #endif
     private lazy var model: RemoteModel = {
         let model = RemoteModel(settings: previewMode ? .load(token: "preview") : .load())
         model.offline = previewMode
@@ -138,28 +144,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             guard let self, self.popoverHost == nil else { return }
             self.attachContents()
         }
+        #if DEBUG
         if CommandLine.arguments.contains("--bench") { bench(round: 0) }
         // For testing and screenshots (with --preview): open the remote at launch.
         if CommandLine.arguments.contains("--open") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
                 self?.open()
-                // --show typing|settings|preview opens that state too, to check the popover resizes.
+                // --show typing|settings opens that state too, to check the popover resizes.
                 let args = CommandLine.arguments
                 guard let i = args.firstIndex(of: "--show"), i + 1 < args.count else { return }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
                     guard let self else { return }
                     if args[i + 1] == "typing" { withAnimation { self.model.typing = true } }
-                    if args[i + 1] == "settings" || args[i + 1] == "preview" {
-                        self.model.showingSettings = true
-                    }
+                    if args[i + 1] == "settings" { self.model.showingSettings = true }
                 }
             }
         }
+        #endif
     }
 
+    private let probe = FrameProbe()
+
+    #if DEBUG
     /// Testing only (`--bench`): opens and closes the remote a few times, printing the
     /// frames each animation missed.
-    private let probe = FrameProbe()
     private func bench(round: Int) {
         guard round < 6, let button = statusItem.button else {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { NSApp.terminate(nil) }
@@ -185,6 +193,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             }
         }
     }
+    #endif
 
     /// Automatic (nil) follows the system, which switches live.
     private func applyAppearance(_ choice: AppearanceChoice) {

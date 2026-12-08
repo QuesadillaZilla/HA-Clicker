@@ -6,10 +6,6 @@ import Combine
 /// (`glassPanel`) over whatever is behind the window, so it refracts it.
 @MainActor
 final class FloatingPanel: NSPanel {
-    /// How long the window takes to fade in and out. The window server composites the
-    /// fade, so the glass and its edge warp stay smooth throughout.
-    static let fadeIn: Double = 0.25
-    static let fadeOut: Double = 0.2
     /// Called as the window starts to close.
     var willHide: () -> Void = {}
     /// Called once the window has closed, by a click elsewhere or by `hide`.
@@ -74,31 +70,14 @@ final class FloatingPanel: NSPanel {
         contentView = nil
     }
 
-    /// Shows the window: at once while its glass materializes, or fading in
-    /// (`PanelAppear`).
+    /// Shows the window at once; its glass materializes inside (`GlassPanel`).
     func show(below button: NSStatusBarButton) {
         anchor = button
         place(size: contentView?.fittingSize ?? frame.size)
         isOpen = true
         transition += 1
         ignoresMouseEvents = false
-        guard PanelAppear.current == .fade else {
-            alphaValue = 1
-            orderFrontRegardless()
-            return
-        }
-        // From where it is if it was still fading out.
-        if !isVisible { alphaValue = 0 }
         orderFrontRegardless()
-        fade(to: 1, duration: Self.fadeIn)
-    }
-
-    private func fade(to alpha: CGFloat, duration: Double, then done: (() -> Void)? = nil) {
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.1 : duration
-            context.timingFunction = CAMediaTimingFunction(name: alpha > 0 ? .easeOut : .easeIn)
-            animator().alphaValue = alpha
-        } completionHandler: { done?() }
     }
 
     /// Lets the glass go (`willHide` starts it), then hides the window and calls `onClose`.
@@ -110,17 +89,12 @@ final class FloatingPanel: NSPanel {
         // Clicks during the glass's way out would still press keys.
         ignoresMouseEvents = true
         willHide()
-        let finish = { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + PanelAppear.outDuration) { [weak self] in
             // Only this closing: not if it was opened, or opened and closed, meanwhile.
             guard let self, self.transition == closing else { return }
             self.orderOut(nil)
             self.onClose()
         }
-        guard PanelAppear.current == .fade else {
-            DispatchQueue.main.asyncAfter(deadline: .now() + PanelAppear.outDuration) { finish() }
-            return
-        }
-        fade(to: 0, duration: Self.fadeOut) { finish() }
     }
 
     /// Counts showings and hidings, so a closing finishes only if nothing came after it.

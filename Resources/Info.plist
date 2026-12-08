@@ -2,16 +2,20 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleDisplayName</key><string>TV Remote</string>
     <key>CFBundleExecutable</key><string>TVRemote</string>
     <key>CFBundleIdentifier</key><string>local.tvremote</string>
     <key>CFBundleName</key><string>TV Remote</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>1.0.0</string>
     <key>CFBundleVersion</key><string>1</string>
     <key>NSHumanReadableCopyright</key><string>Copyright © 2026 QuesadillaZilla</string>
     <key>LSMinimumSystemVersion</key><string>26.0</string>
     <key>LSUIElement</key><true/>
+    <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
     <key>NSLocalNetworkUsageDescription</key>
     <string>TV Remote connects to Home Assistant on your network.</string>
     <key>NSAppTransportSecurity</key>

@@ -19,10 +19,13 @@ YAML
     set -- -vfsoverlay build/overlay.yaml -Xcc -ivfsoverlay -Xcc build/overlay.yaml
 fi
 
+# DEBUG=1 adds the testing launch arguments (--preview, --open, --show, --activate,
+# --bench); without it they are left out, as in releases.
+[ "${DEBUG:-}" = 1 ] && set -- "$@" -D DEBUG
 # This Mac's architecture, or every one in ARCHS (release.sh builds arm64 and x86_64).
 archs="${ARCHS:-$(uname -m)}"
 for arch in $archs; do
-    swiftc "$@" -O -parse-as-library -swift-version 5 -target "$arch-apple-macos26.0" \
+    swiftc "$@" -O -parse-as-library -swift-version 6 -target "$arch-apple-macos26.0" \
         Sources/TVRemote/*.swift -o "build/TVRemote-$arch"
 done
 lipo -create $(for arch in $archs; do printf 'build/TVRemote-%s ' "$arch"; done) \

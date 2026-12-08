@@ -426,11 +426,11 @@ final class RemoteModel: ObservableObject {
         let player = tv.playerEntity
 
         func command(_ name: String) async throws {
-            var data: [String: Any] = ["entity_id": remote, "command": name]
+            var data: [String: any Sendable] = ["entity_id": remote, "command": name]
             if long { data["hold_secs"] = 0.8 }
             try await client.call("remote", "send_command", data)
         }
-        func media(_ service: String, _ extra: [String: Any] = [:]) async throws {
+        func media(_ service: String, _ extra: [String: any Sendable] = [:]) async throws {
             try await client.call("media_player", service,
                                   extra.merging(["entity_id": player]) { a, _ in a })
         }

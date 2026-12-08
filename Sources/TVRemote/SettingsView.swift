@@ -198,11 +198,11 @@ struct SettingsView: View {
 
     private var general: some View {
         Section("General") {
-            Picker("Settings appearance", selection: Binding(get: { model.appearance }, set: model.setAppearance)) {
+            Picker("Settings appearance", selection: Binding(get: { model.appearance }, set: { model.setAppearance($0) })) {
                 ForEach(AppearanceChoice.allCases) { Text($0.title).tag($0) }
             }
             Toggle("Launch at login",
-                   isOn: Binding(get: { model.launchAtLogin }, set: model.setLaunchAtLogin))
+                   isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
         }
     }
 

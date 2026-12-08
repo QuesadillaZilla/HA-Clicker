@@ -2,11 +2,14 @@ import Foundation
 import Security
 
 enum Keychain {
-    private static let query: [String: Any] = [
-        kSecClass as String: kSecClassGenericPassword,
-        kSecAttrService as String: "local.tvremote",
-        kSecAttrAccount as String: "ha-token",
-    ]
+    // Made on each use: a stored [String: Any] isn't Sendable, which Swift 6 requires.
+    private static var query: [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "local.tvremote",
+            kSecAttrAccount as String: "ha-token",
+        ]
+    }
 
     /// True when a token is saved but macOS didn't hand it over: the user clicked Deny,
     /// or the app's signature changed with an update and access wasn't granted again.

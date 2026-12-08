@@ -1,8 +1,10 @@
 import AppKit
 import QuartzCore
 
-/// Testing only (`--bench`): records how long the main thread takes between display
-/// frames while the popover opens and closes. A long gap is a frame the animation
+#if DEBUG
+
+/// Testing only (`--bench`, debug builds): records how long the main thread takes between display
+/// frames while the remote opens and closes. A long gap is a frame the animation
 /// missed, which is what looks uneven.
 @MainActor
 final class FrameProbe: NSObject {
@@ -50,3 +52,10 @@ final class FrameProbe: NSObject {
         FileHandle.standardError.write((line + "\n").data(using: .utf8)!)
     }
 }
+#else
+/// Release builds measure nothing.
+@MainActor
+final class FrameProbe {
+    func mark(_ name: String) {}
+}
+#endif

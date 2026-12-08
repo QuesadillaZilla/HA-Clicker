@@ -89,14 +89,15 @@ You need Xcode 26 with its Metal Toolchain
 open "build/TV Remote.app"
 ```
 
-`./release.sh` builds a universal app (Apple silicon and Intel) and packages it as a
-DMG in `dist/`.
+`./release.sh` builds a universal app (Apple silicon and Intel) from a clean tree and
+packages it as a DMG in `dist/`, with that version's CHANGELOG section as release notes.
 
 Builds are signed ad hoc, so after installing a new build macOS may ask once whether
 TV Remote can use its Keychain item. Click Always Allow. If you click Deny, Settings
 says so, and you can paste the token again.
 
-For screenshots without touching your saved settings:
+For screenshots without touching your saved settings, build with `DEBUG=1 ./build.sh`
+(only debug builds have these launch arguments), then run
 `"build/TV Remote.app/Contents/MacOS/TVRemote" --preview --open [--show typing|settings]`
 (`--preview` uses a placeholder token, so don't press Save in that mode).
 
