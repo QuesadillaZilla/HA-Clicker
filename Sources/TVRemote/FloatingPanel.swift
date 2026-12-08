@@ -65,11 +65,6 @@ final class FloatingPanel: NSPanel {
         place(size: controller.preferredContentSize)
     }
 
-    func detach() {
-        sizeWatcher = nil
-        contentView = nil
-    }
-
     /// Shows the window at once; its glass materializes inside (`GlassPanel`).
     func show(below button: NSStatusBarButton) {
         anchor = button

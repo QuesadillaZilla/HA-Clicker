@@ -130,7 +130,15 @@ enum RemoteKey: Hashable {
 final class RemoteModel: ObservableObject {
     @Published var settings: Settings
     /// Any new error, or none, ends the chance to retry the last one.
-    @Published var error: String? { didSet { retryKey = nil } }
+    @Published var error: String? {
+        didSet {
+            retryKey = nil
+            // The banner leaves after a few seconds; VoiceOver hears it as it comes.
+            if let error, error != oldValue {
+                AccessibilityNotification.Announcement(error).post()
+            }
+        }
+    }
     /// The press that just failed to reach the TV, which the error banner can retry.
     /// Set after its error.
     @Published var retryKey: RemoteKey?

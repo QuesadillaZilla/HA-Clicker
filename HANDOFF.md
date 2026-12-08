@@ -195,6 +195,9 @@ A rebuild can trigger a Keychain prompt, which only the user should answer.
   `HomeAssistant` uses its own session that never follows redirects, so the token goes
   only to the address in Settings, which `Settings.server` cuts to scheme, host and port.
   Settings warns that http:// sends the token unencrypted.
+- Accessibility: errors are announced to VoiceOver as they appear (`RemoteModel.error`);
+  keys with a long press (Home, Select) have a Long Press VoiceOver action; the device
+  menu opens below its button when opened from the keyboard, at the pointer for a click.
 - Shortcuts compare by key code and modifiers only, and show names from the current
   keyboard layout. A remote key can't take the open-remote shortcut (the recorder beeps);
   recording the open-remote shortcut takes it from any remote key. If another app holds

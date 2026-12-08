@@ -113,6 +113,12 @@ struct HoldButton<Content: View>: View {
             .accessibilityLabel(label)
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { fire() }
+            // A long press needs holding, which VoiceOver can't do: it gets its own action.
+            .accessibilityActions {
+                if key.hold == .longPress && action == nil {
+                    Button("Long Press") { model.press(key, long: true) }
+                }
+            }
             .help(label)
     }
 

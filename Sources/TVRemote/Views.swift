@@ -334,6 +334,8 @@ struct RemoteView: View {
     @State private var unlight: Task<Void, Never>?
     @State private var pressedArrow: RemoteKey?
     @State private var unpress: Task<Void, Never>?
+    /// Where the device button is in its window, to open its menu below it.
+    @State private var deviceButtonFrame = CGRect.zero
 
     var body: some View {
         VStack(spacing: 14) {
@@ -424,7 +426,12 @@ struct RemoteView: View {
             .contentShape(Capsule())
         }
         .buttonStyle(GlassButtonStyle())
-        .accessibilityLabel("Device: \(tv.name), \(subtitle)")
+        .background(GeometryReader { proxy in
+            Color.clear
+                .onAppear { deviceButtonFrame = proxy.frame(in: .global) }
+                .onChange(of: proxy.frame(in: .global)) { _, frame in deviceButtonFrame = frame }
+        })
+        .accessibilityLabel(subtitle.isEmpty ? "Device: \(tv.name)" : "Device: \(tv.name), \(subtitle)")
     }
 
     private func showDeviceMenu() {
@@ -440,7 +447,14 @@ struct RemoteView: View {
         menu.addItem(.separator())
         menu.addItem(ActionMenuItem("About TV Remote") { showAboutPanel() })
         menu.addItem(ActionMenuItem("Quit TV Remote") { NSApp.terminate(nil) })
-        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+        // At the pointer for a click; below the button when opened from the keyboard or
+        // VoiceOver, where the pointer may be anywhere.
+        let clicked = [.leftMouseUp, .leftMouseDown].contains(NSApp.currentEvent?.type)
+        if !clicked, let view = NSApp.keyWindow?.contentView, view.isFlipped {
+            menu.popUp(positioning: nil, at: NSPoint(x: deviceButtonFrame.minX, y: deviceButtonFrame.maxY + 4), in: view)
+        } else {
+            menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+        }
     }
 
     /// Covers row 1: the typing confirmation, or an error.

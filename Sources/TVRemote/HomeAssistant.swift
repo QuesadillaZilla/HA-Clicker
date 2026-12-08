@@ -56,7 +56,9 @@ struct HomeAssistant {
 
     /// Every entity Home Assistant has. Also proves the address and token work.
     func entityIDs() async throws -> [String] {
-        let data = try await send(makeRequest("api/states"))
+        // Every Home Assistant has this page, so a 404 means the address is something else.
+        let data = try await send(makeRequest("api/states"),
+                                  notFound: "That address answered, but not like Home Assistant. Check the server address.")
         guard let list = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else {
             throw Failure(errorDescription: "That address answered, but not like Home Assistant. Check the server address.")
         }
@@ -70,7 +72,10 @@ struct HomeAssistant {
         return request
     }
 
-    private func send(_ request: URLRequest) async throws -> Data {
+    /// `notFound` is what a 404 means for this request: by default, a wrong entity ID.
+    private func send(_ request: URLRequest,
+                      notFound: String = "Home Assistant doesn’t know this TV’s entities. Check the entity IDs in Settings.")
+        async throws -> Data {
         let (data, response) = try await Self.session.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         switch status {
@@ -80,7 +85,7 @@ struct HomeAssistant {
         case 401, 403:
             throw Failure(errorDescription: "Home Assistant didn’t accept the access token. Make a new one and paste it in Settings.")
         case 404:
-            throw Failure(errorDescription: "Home Assistant doesn’t know this TV’s entities. Check the entity IDs in Settings.")
+            throw Failure(errorDescription: notFound)
         default:
             throw Failure(errorDescription: "Home Assistant couldn’t do that (error \(status)). Try again in a moment.")
         }
