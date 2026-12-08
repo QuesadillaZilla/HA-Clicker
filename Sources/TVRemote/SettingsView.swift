@@ -144,13 +144,13 @@ struct SettingsView: View {
                 ForEach(WindowStyle.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
-            Picker("Background", selection: Binding(get: { model.background },
-                                                    set: { value in withAnimation { model.background = value } })) {
-                ForEach(Background.allCases) { Text($0.title).tag($0) }
+            Picker("Glass", selection: Binding(get: { model.glass },
+                                               set: { value in withAnimation { model.setGlass(value) } })) {
+                ForEach(GlassLevel.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
-            // Only glass has a transparency to set.
-            if model.background == .glass {
+            // Only Custom has sliders; the other levels are set looks.
+            if model.glass == .custom {
                 Slider(value: $model.transparency,
                        in: RemoteModel.minTransparency...RemoteModel.maxTransparency) {
                     Text("Transparency")
@@ -169,22 +169,11 @@ struct SettingsView: View {
                 }
                 .accessibilityValue(percent(model.blur))
             }
-            // Without a step, so the slider has no tick marks; sizes still land on 5% steps.
-            Slider(value: Binding(get: { model.scale },
-                                  set: { value in
-                                      let size = (value * 20).rounded() / 20
-                                      guard size != model.scale else { return }
-                                      // Each 5% step eases into the next instead of jumping.
-                                      withAnimation(.smooth(duration: 0.2)) { model.scale = size }
-                                  }),
-                   in: RemoteModel.minScale...RemoteModel.maxScale) {
-                Text("Size")
-            } minimumValueLabel: {
-                Image(systemName: "textformat.size.smaller").help("Smaller")
-            } maximumValueLabel: {
-                Image(systemName: "textformat.size.larger").help("Larger")
+            Picker("Size", selection: Binding(get: { model.size },
+                                              set: { value in withAnimation(.smooth(duration: 0.2)) { model.size = value } })) {
+                ForEach(RemoteSize.allCases) { Text($0.title).tag($0) }
             }
-            .accessibilityValue(percent(model.scale))
+            .pickerStyle(.segmented)
             HStack {
                 Spacer()
                 Button("Restore Defaults", action: model.restoreDefaults)
@@ -192,7 +181,8 @@ struct SettingsView: View {
         } header: {
             Text("Remote")
         } footer: {
-            note("Glass panel hangs the remote from the menu bar, like Control Center.")
+            note("Glass panel hangs the remote from the menu bar, like Control Center. "
+                 + "With the remote open, ⌘+ and ⌘− change its size, ⌘[ and ⌘] its glass.")
         }
     }
 

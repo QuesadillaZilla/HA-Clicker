@@ -59,9 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var styleWatcher: AnyCancellable?
     private var statusItem: NSStatusItem!
     private var backdropWatchers: [Any] = []
-    private var transparencyWatcher: AnyCancellable?
-    private var blurWatcher: AnyCancellable?
-    private var backgroundWatcher: AnyCancellable?
+    private var lookWatcher: AnyCancellable?
     private var settingsWatcher: AnyCancellable?
     /// Settings: a popover of its own, attached to the left of the remote, which stays
     /// open, in place and working beside it.
@@ -75,6 +73,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                                            accessibilityDescription: "TV Remote")
         statusItem.button?.target = self
         statusItem.button?.action = #selector(toggle)
+        // A right-click (or Control-click) shows the menu instead of the remote.
+        if let button = statusItem.button {
+            let mask = button.sendAction(on: .leftMouseUp)
+            button.sendAction(on: NSEvent.EventTypeMask(rawValue: UInt64(mask)).union(.rightMouseUp))
+        }
 
         popover.behavior = .transient
         settingsPopover.behavior = .applicationDefined
@@ -103,19 +106,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             return window === self.floating || window === self.popover.contentViewController?.view.window
         }
         // Published values arrive before they are stored, so the new value is passed on.
-        transparencyWatcher = model.$transparency.sink { [weak self] value in
-            guard let self else { return }
-            self.updateBackdrop(self.model.background == .solid ? 0 : value)
-        }
-        backgroundWatcher = model.$background.sink { [weak self] value in
-            guard let self else { return }
-            self.updateBackdrop(value == .solid ? 0 : self.model.transparency)
-            self.updateBlur(value == .solid ? 0 : self.model.blur)
-        }
-        blurWatcher = model.$blur.sink { [weak self] value in
-            guard let self else { return }
-            self.updateBlur(self.model.background == .solid ? 0 : value)
-        }
+        lookWatcher = Publishers.CombineLatest3(model.$glass, model.$transparency, model.$blur)
+            .sink { [weak self] glass, transparency, blur in
+                let look = RemoteModel.look(glass, transparency: transparency, blur: blur)
+                self?.updateBackdrop(look.transparency)
+                self?.updateBlur(look.blur)
+            }
         // After the change is stored.
         settingsWatcher = model.$showingSettings.removeDuplicates().sink { [weak self] _ in
             DispatchQueue.main.async {
@@ -254,11 +250,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var isOpen: Bool { popover.isShown || floating.isOpen }
 
     @objc private func toggle() {
+        if let event = NSApp.currentEvent,
+           event.type == .rightMouseUp || event.modifierFlags.contains(.control) {
+            showStatusMenu()
+            return
+        }
         // Clicking the menu bar icon while the floating remote is open takes its focus
         // first, which closes it; that click must not open it again.
         let autoClose = max(floating.lastAutoClose, popoverAutoClose)
         if !isOpen && Date().timeIntervalSince(autoClose) < 0.3 { return }
         isOpen ? close() : open()
+    }
+
+    /// The menu bar icon's right-click menu.
+    private func showStatusMenu() {
+        guard let button = statusItem.button else { return }
+        let menu = NSMenu()
+        menu.addItem(ActionMenuItem("Settings…") { [weak self] in
+            guard let self else { return }
+            if !self.isOpen { self.open() }
+            self.model.showingSettings = true
+        })
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Quit TV Remote", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+        // Shown the system's way for a menu bar item, then taken off so a left click
+        // still opens the remote.
+        statusItem.menu = menu
+        button.performClick(nil)
+        statusItem.menu = nil
     }
 
     private func open() {

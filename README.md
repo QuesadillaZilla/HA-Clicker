@@ -71,10 +71,11 @@ to Settings › Keyboard Shortcuts, click a shortcut and press the new keys. Pow
 key until you give it one.
 
 The remote hangs from the menu bar as a panel of glass, like Control Center. Settings
-can show it in a popover instead, and has a glass or solid background (and how much of the glass shows
-through), the remote's size,
-keyboard shortcuts, and launch at login. **About TV Remote** is in the menu under the TV's
-name.
+can show it in a popover instead, and sets how much glass shows (Off, Low, Medium, High, or
+Custom with its own Transparency and Blur sliders), the remote's size (Small, Medium or Large),
+keyboard shortcuts, and launch at login. With the remote open, ⌘+ and ⌘− change its size,
+and ⌘[ and ⌘] its glass. Right-click the menu bar icon for Settings and Quit.
+**About TV Remote** is in the menu under the TV's name.
 
 ## Build from source
 

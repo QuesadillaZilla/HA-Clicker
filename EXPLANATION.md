@@ -35,7 +35,7 @@ HomeKit. The iPhone Remote setup through HomeKit Bridge is a separate thing.
 - **Several TVs:** switch or add them from the TV name at the top. They share one
   Home Assistant server and token.
 - **Settings:** in a popover beside the working remote: style (popover or Glass panel),
-  background (glass, with its transparency, or solid), size, TVs, server, Test Connection, keyboard shortcuts, launch at login.
+  glass level (Off, Low, Medium, High, or Custom with transparency and blur), size (Small, Medium, Large), TVs, server, Test Connection, keyboard shortcuts, launch at login.
 - **Errors:** say what went wrong and what to do, with Retry for a press that failed.
 - **Feedback:** a clicked button lights up briefly.
 

@@ -186,44 +186,93 @@ final class RemoteModel: ObservableObject {
     let panel = CurrentValueSubject<Bool, Never>(false)
 
     // Look settings, applied and saved as they change.
-    static let defaultScale = 0.85
-    static let minScale = 0.6
-    static let maxScale = 1.2
-    // double(forKey:) also reads a value saved as text, or given as a launch argument.
-    @Published var scale = UserDefaults.standard.object(forKey: "scale") == nil
-        ? defaultScale : min(maxScale, max(minScale, UserDefaults.standard.double(forKey: "scale"))) {
-        didSet { UserDefaults.standard.set(scale, forKey: "scale") }
+    // double(forKey:) and string(forKey:) also read launch arguments, for testing.
+    private static let defaults = UserDefaults.standard
+
+    @Published var size = RemoteModel.savedSize() {
+        didSet { Self.defaults.set(size.rawValue, forKey: "size") }
+    }
+    var scale: Double { size.scale }
+
+    /// Earlier versions saved a free scale from a slider: it becomes the nearest size.
+    private static func savedSize() -> RemoteSize {
+        if let size = RemoteSize(rawValue: defaults.string(forKey: "size") ?? "") { return size }
+        if defaults.object(forKey: "scale") != nil { return .nearest(defaults.double(forKey: "scale")) }
+        return .medium
     }
 
-    /// Glass or solid behind the controls.
-    @Published var background = Background(rawValue: UserDefaults.standard.string(forKey: "background") ?? "")
-        ?? .glass {
-        didSet { UserDefaults.standard.set(background.rawValue, forKey: "background") }
+    @Published var glass = RemoteModel.savedGlass() {
+        didSet { Self.defaults.set(glass.rawValue, forKey: "glassLevel") }
     }
 
-    /// Under Glass, how much of it shows through the window background laid over it.
-    /// 10-90%: lower is all but solid, which is what Solid is for; higher, bare clear
-    /// glass leaves the glyphs unreadable over a busy background.
-    /// double(forKey:) also reads a `-transparency 0.5` launch argument, for testing.
-    static let defaultTransparency = 0.5
+    /// Earlier versions saved Glass or Solid with two sliders: Solid becomes Off,
+    /// slider values matching a set look become that look, and others become Custom.
+    private static func savedGlass() -> GlassLevel {
+        if let glass = GlassLevel(rawValue: defaults.string(forKey: "glassLevel") ?? "") { return glass }
+        if defaults.string(forKey: "background") == "solid" { return .off }
+        guard defaults.object(forKey: "transparency") != nil || defaults.object(forKey: "blur") != nil
+        else { return .medium }
+        let transparency = defaults.object(forKey: "transparency") == nil ? 0.5 : defaults.double(forKey: "transparency")
+        let blur = defaults.double(forKey: "blur")
+        return GlassLevel.steps.dropFirst().first {
+            abs($0.preset!.transparency - transparency) < 0.01 && abs($0.preset!.blur - blur) < 0.01
+        } ?? .custom
+    }
+
+    /// Custom's Transparency: how much of the glass shows through the window background
+    /// laid over it. 10-90%: lower is all but solid, which is what Off is for; higher,
+    /// bare clear glass leaves the glyphs unreadable over a busy background.
     static let minTransparency = 0.1
     static let maxTransparency = 0.9
-    @Published var transparency = UserDefaults.standard.object(forKey: "transparency") == nil
-        ? defaultTransparency
-        : min(maxTransparency, max(minTransparency, UserDefaults.standard.double(forKey: "transparency"))) {
-        didSet { UserDefaults.standard.set(transparency, forKey: "transparency") }
+    @Published var transparency = RemoteModel.defaults.object(forKey: "transparency") == nil
+        ? GlassLevel.medium.preset!.transparency
+        : min(maxTransparency, max(minTransparency, RemoteModel.defaults.double(forKey: "transparency"))) {
+        didSet { Self.defaults.set(transparency, forKey: "transparency") }
     }
 
-    /// Extra blur behind the glass, 0 to 1 (`BackdropBlurView`).
-    static let defaultBlur = 0.0
-    @Published var blur = min(1, max(0, UserDefaults.standard.double(forKey: "blur"))) {
-        didSet { UserDefaults.standard.set(blur, forKey: "blur") }
+    /// Custom's extra blur behind the glass, 0 to 1 (`BackdropBlurView`).
+    @Published var blur = RemoteModel.defaults.object(forKey: "blur") == nil
+        ? GlassLevel.medium.preset!.blur : min(1, max(0, RemoteModel.defaults.double(forKey: "blur"))) {
+        didSet { Self.defaults.set(blur, forKey: "blur") }
     }
-    /// The blur the window gets: none under Solid, where nothing behind shows.
-    var effectiveBlur: Double { background == .solid ? 0 : blur }
 
-    /// What the window draws: the glass's transparency, or 0 under Solid.
-    var effectiveTransparency: Double { background == .solid ? 0 : transparency }
+    /// What the window draws for a level: its set look, or Custom's sliders.
+    static func look(_ glass: GlassLevel, transparency: Double, blur: Double) -> (transparency: Double, blur: Double) {
+        glass.preset ?? (transparency, blur)
+    }
+    var effectiveTransparency: Double { Self.look(glass, transparency: transparency, blur: blur).transparency }
+    var effectiveBlur: Double { Self.look(glass, transparency: transparency, blur: blur).blur }
+
+    /// Picks a glass level. Custom starts its sliders from the look it was on.
+    func setGlass(_ level: GlassLevel) {
+        guard level != glass else { return }
+        if level == .custom {
+            let from = (glass.preset?.transparency ?? 0) > 0 ? glass : .medium
+            transparency = from.preset!.transparency
+            blur = from.preset!.blur
+        }
+        glass = level
+    }
+
+    /// ⌘[ and ⌘]: the next set look less or more see-through; from Custom, the next
+    /// one past its Transparency. False at either end.
+    func stepGlass(_ by: Int) -> Bool {
+        let current = glass == .custom ? transparency : glass.preset!.transparency
+        let next = by > 0
+            ? GlassLevel.steps.first { $0.preset!.transparency > current }
+            : GlassLevel.steps.last { $0.preset!.transparency < current }
+        guard let next else { return false }
+        glass = next
+        return true
+    }
+
+    /// ⌘+ and ⌘−: the next size up or down. False at either end.
+    func stepSize(_ by: Int) -> Bool {
+        let all = RemoteSize.allCases
+        guard let index = all.firstIndex(of: size), all.indices.contains(index + by) else { return false }
+        size = all[index + by]
+        return true
+    }
 
     @Published var style = WindowStyle(rawValue: UserDefaults.standard.string(forKey: "windowStyle") ?? "")
         ?? .floating {
@@ -232,10 +281,8 @@ final class RemoteModel: ObservableObject {
 
     /// Settings › Remote › Restore Defaults.
     func restoreDefaults() {
-        scale = Self.defaultScale
-        background = .glass
-        transparency = Self.defaultTransparency
-        blur = Self.defaultBlur
+        size = .medium
+        glass = .medium
     }
 
     @Published var appearance = AppearanceChoice(

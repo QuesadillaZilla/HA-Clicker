@@ -7,7 +7,9 @@ First public release.
 - A menu bar remote for Google TV and Android TV, through Home Assistant's Android TV
   Remote integration.
 - Drawn as a Control Center module: white glyphs on dark Liquid Glass.
-- Popover or Glass panel style, glass or solid background, adjustable transparency and size.
+- Popover or Glass panel style; glass from Off to High, or Custom transparency and blur;
+  Small, Medium or Large. ⌘+ and ⌘− change the size, ⌘[ and ⌘] the glass.
+- Right-click the menu bar icon for Settings and Quit.
 - Live typing into the TV's text fields.
 - Several TVs on one Home Assistant server.
 - Keyboard control, with every shortcut changeable in Settings, including the one that

@@ -674,7 +674,7 @@ struct RemoteView: View {
             return true
         }
         if inSettings { return false }
-        guard let (action, shortcut) = model.action(for: event) else { return false }
+        guard let (action, shortcut) = model.action(for: event) else { return handleLook(event) }
         // Only shortcuts with ⌃, ⌥ or ⌘ reach past the text field.
         if typing && !shortcut.isCombination { return false }
         // A control focused through Full Keyboard Access handles Space and Return itself.
@@ -690,9 +690,27 @@ struct RemoteView: View {
         if !event.isARepeat || (key.hold == .repeats && !model.isBusy) { model.press(key) }
         return true
     }
+
+    /// ⌘+ and ⌘− for size, ⌘[ and ⌘] for glass, unless a remote shortcut uses them.
+    /// Matched by character, so they follow the keyboard layout like the menu
+    /// shortcuts of other apps.
+    private func handleLook(_ event: NSEvent) -> Bool {
+        guard event.modifierFlags.intersection([.command, .control, .option]) == .command,
+              let character = event.charactersIgnoringModifiers else { return false }
+        let changed: Bool
+        switch character {
+        case "=", "+": changed = withAnimation(.smooth(duration: 0.2)) { model.stepSize(1) }
+        case "-": changed = withAnimation(.smooth(duration: 0.2)) { model.stepSize(-1) }
+        case "]": changed = withAnimation { model.stepGlass(1) }
+        case "[": changed = withAnimation { model.stepGlass(-1) }
+        default: return false
+        }
+        if !changed && !event.isARepeat { NSSound.beep() }
+        return true
+    }
 }
 
-private final class ActionMenuItem: NSMenuItem {
+final class ActionMenuItem: NSMenuItem {
     private var run: () -> Void = {}
 
     convenience init(_ title: String, run: @escaping () -> Void) {

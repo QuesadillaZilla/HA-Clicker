@@ -14,9 +14,9 @@ Read [EXPLANATION.md](EXPLANATION.md) for what the app does.
 - `backups/` (gitignored) holds earlier app builds and the previous handoff.
 - 1.0 ships one look, **Glyphs** (the user's call): the Regular and Clear glass options,
   Buttons (fill strength) and Edge highlight are gone. What's left in Settings › Remote:
-  Style, Background (Glass or Solid; under Glass a Transparency slider appears, 10-90%,
-  default 50%, capped at 90% because bare clear glass was unreadable: the user's design),
-  Size, Restore Defaults. Appearance moved to
+  Style, Glass (Off, Low, Medium, High, Custom; the sliders show only under Custom),
+  Size (Small, Medium, Large), Restore Defaults. Glass levels and three sizes replaced
+  free sliders (the user's call, chosen from the canvas https://claude.ai/artifact/NaTtVB9qHoSHrr32vTqVrJ). Appearance moved to
   General as "Settings appearance", since the remote is always dark like Control Center.
 - Distribution is open source on GitHub: `./release.sh` (refuses uncommitted changes,
   checks both architectures and the signature) builds a universal app,
@@ -81,7 +81,7 @@ A rebuild can trigger a Keychain prompt, which only the user should answer.
 - `popoverDidShow` re-applies the glass style and the background layer on every opening.
 - `didClose()` ignores a close while the remote is open: switching styles closes the
   old window as the new one opens, and its did-close notice arrives after.
-- `ScaledLayout` animates Size between 5% steps.
+- `ScaledLayout` animates Size between its three steps.
 - `FloatingPanel` re-places itself on every resize: the hosting view grows the window
   rightward on its own, which pushed Settings off screen at large sizes.
 - Popover jiggle: sizes are rounded to whole points (`RevealLayout`, `ScaledLayout`),
@@ -135,15 +135,28 @@ A rebuild can trigger a Keychain prompt, which only the user should answer.
   `swiftc -O tools/framerec.swift -o /tmp/framerec`, run `framerec x y w h seconds` during
   `--bench`) and `tools/framerec-analyse.py` score missed frames and roughness per opening;
   `screencapture -v` drops too many frames to judge smoothness.
-- **Background** and **Transparency** (Settings › Remote; stored as `background` and
-  `transparency`, clamped to 0.1-0.9, default 0.5; `model.effectiveTransparency` is 0 under
-  Solid) work in both styles. Popover: a `windowBackgroundColor`
+- **Glass** (Settings › Remote; `GlassLevel` in `Theme.swift`, stored as `glassLevel`, since
+  an older build left a stale `glass` pref). Off, Low, Medium and High are set looks
+  (`preset`: transparency 0 / 0.12 / 0.28 / 0.6, blur 0 / 0.5 / 0.23 / 0); Medium, the
+  default, is the user's own setting. Custom uses `transparency` (0.1-0.9) and `blur` (0-1),
+  and picking it starts them from the level it was on (`setGlass`). Prefs from before
+  levels are mapped once on read (`savedGlass`): Solid is Off, matching slider values a
+  level, others Custom. `effectiveTransparency`/`effectiveBlur` give what is drawn; the app
+  watches all three with `CombineLatest3`. ⌘[ and ⌘] step through Off to High
+  (`stepGlass`), and from Custom go to the next level past its transparency.
+- **Size** (`RemoteSize`: Small 60%, Medium 75%, Large 90%, stored as `size`; an old free
+  `scale` maps to the nearest). ⌘+ and ⌘− step it. Both pairs of keys are handled in
+  `handleLook` only when no remote shortcut uses them, and beep at either end.
+- **Right-click on the menu bar icon** (or Control-click) shows Settings… and Quit
+  (`showStatusMenu`), set on the status item only while it shows, so a left click
+  still opens the remote.
+- Transparency works in both styles. Popover: a `windowBackgroundColor`
   layer on the hosting view (`updateBackdrop()` in `App.swift`), resolved in darkAqua. A
   SwiftUI fill doesn't work: the popover blends SwiftUI content with its glass, so it never
   gets solid. `hasFullSizeContent` lets the layer cover the arrow. Glass panel: a rounded
   fill inside the glass shape (`GlassPanel`), since a layer on the whole view would fill the
   transparent margin. Off under Reduce Transparency, where the system glass is opaque.
-- **Blur** (experimental; Settings › Remote under Glass; stored as `blur`, 0-1, default 0;
+- **Blur** (in 1.0, the user's call; Settings › Remote under Custom, or a level's preset; stored as `blur`, 0-1;
   `-blur 0.6` for testing). Liquid Glass has no public blur amount, so `BackdropBlurView`
   (`Blur.swift`) is a private `CABackdropLayer` (window-server aware, as in
   `NSVisualEffectView`) with a `gaussianBlur` `CAFilter`, up to 30 pt on a squared curve (`radius(for:)`: linear
@@ -210,7 +223,7 @@ A rebuild can trigger a Keychain prompt, which only the user should answer.
 The testing launch arguments exist only in debug builds: `DEBUG=1 ./build.sh`. The plain
 build (what gets installed) and `release.sh` leave them out. Swift 6 language mode.
 
-    "build/TV Remote.app/Contents/MacOS/TVRemote" --preview --open [--show typing|settings] [-appearance light|dark] [-background glass|solid] [-transparency 0.1...0.9] [-blur 0...1] [-windowStyle popover|floating]
+    "build/TV Remote.app/Contents/MacOS/TVRemote" --preview --open [--show typing|settings] [-appearance light|dark] [-glassLevel off|low|medium|high|custom] [-size small|medium|large] [-transparency 0.1...0.9] [-blur 0...1] [-windowStyle popover|floating]
 
     "build/TV Remote.app/Contents/MacOS/TVRemote" --preview --bench
 

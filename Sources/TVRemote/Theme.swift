@@ -26,12 +26,45 @@ enum WindowStyle: String, CaseIterable, Identifiable {
 /// The remote is drawn as a Control Center module: dark clear glass (in light mode too),
 /// white glyphs, and the pad as a light wash of white. The panel style also gets a drawn
 /// rim for its edge (see GlassRim.metal).
-/// What's behind the remote's controls: glass, with Transparency setting how much of it
-/// shows through, or the window background alone.
-enum Background: String, CaseIterable, Identifiable {
-    case glass, solid
+/// How much glass shows behind the remote's controls. Off is the window background
+/// alone; Low to High are set looks; Custom uses the Transparency and Blur sliders.
+enum GlassLevel: String, CaseIterable, Identifiable {
+    case off, low, medium, high, custom
     var id: String { rawValue }
     var title: String { rawValue.capitalized }
+
+    /// The set looks, in order, for stepping with ⌘[ and ⌘].
+    static let steps: [GlassLevel] = [.off, .low, .medium, .high]
+
+    /// Transparency and blur of a set look; nil for Custom.
+    var preset: (transparency: Double, blur: Double)? {
+        switch self {
+        case .off: return (0, 0)
+        case .low: return (0.12, 0.5)
+        case .medium: return (0.28, 0.23)
+        case .high: return (0.6, 0)
+        case .custom: return nil
+        }
+    }
+}
+
+/// The remote's size.
+enum RemoteSize: String, CaseIterable, Identifiable {
+    case small, medium, large
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+    var scale: Double {
+        switch self {
+        case .small: return 0.6
+        case .medium: return 0.75
+        case .large: return 0.9
+        }
+    }
+
+    /// The size nearest a scale saved by an earlier version's slider.
+    static func nearest(_ scale: Double) -> RemoteSize {
+        allCases.min { abs($0.scale - scale) < abs($1.scale - scale) } ?? .medium
+    }
 }
 
 enum GlassTint {
