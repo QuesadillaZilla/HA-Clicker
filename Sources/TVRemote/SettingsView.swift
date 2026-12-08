@@ -40,10 +40,11 @@ struct SettingsView: View {
                 } else {
                     remote
                     tvs
+                    shortcuts
                     connection
                     test
                 }
-                shortcuts
+                if model.settings.client == nil { shortcuts }
                 general
                 if let error = model.error {
                     Section {
@@ -258,7 +259,7 @@ struct SettingsView: View {
                       systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
             }
-            DisclosureGroup("Keys on the remote", isExpanded: $showingKeys) {
+            DisclosureGroup(isExpanded: $showingKeys) {
                 ForEach(RemoteAction.allCases) { action in
                     LabeledContent(action.title) {
                         ShortcutRecorder(shortcuts: model.shortcuts(for: action),
@@ -273,6 +274,14 @@ struct SettingsView: View {
                     }
                     .disabled(model.keysAreDefault && model.openShortcut == OpenShortcut.standard)
                 }
+            } label: {
+                // The whole row opens the list, not just the chevron.
+                Button { withAnimation { showingKeys.toggle() } } label: {
+                    Text("Remote Controls")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
         } header: {
             Text("Keyboard Shortcuts")

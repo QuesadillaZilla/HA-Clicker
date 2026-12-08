@@ -79,6 +79,10 @@ A rebuild can trigger a Keychain prompt, which only the user should answer.
 - Closing the remote (click away, hotkey, losing focus) also closes Settings, like Cancel,
   so opening always starts on the remote (`didClose()`; the user asked for this).
 - `popoverDidShow` re-applies the glass style and the background layer on every opening.
+- Settings order once connected: Remote, TVs, Keyboard Shortcuts, Home Assistant, Test
+  Connection, General. The whole "Remote Controls" row opens its list, not just the chevron.
+- Resizing the open popover (Size, the typing area) resets its glass to the regular style,
+  so a frame-change observer on the hosting view (`attachContents`) sets it again.
 - `didClose()` ignores a close while the remote is open: switching styles closes the
   old window as the new one opens, and its did-close notice arrives after.
 - `ScaledLayout` animates Size between its three steps.
@@ -139,7 +143,8 @@ A rebuild can trigger a Keychain prompt, which only the user should answer.
   an older build left a stale `glass` pref). Off, Low, Medium and High are set looks
   (`preset`: transparency 0 / 0.12 / 0.28 / 0.6, blur 0 / 0.5 / 0.23 / 0); Medium, the
   default, is the user's own setting. Custom uses `transparency` (0.1-0.9) and `blur` (0-1),
-  and picking it starts them from the level it was on (`setGlass`). Prefs from before
+  and they are kept while another level is picked, so Custom comes back as last set (the
+  user's call; until first set they are Medium's). Prefs from before
   levels are mapped once on read (`savedGlass`): Solid is Off, matching slider values a
   level, others Custom. `effectiveTransparency`/`effectiveBlur` give what is drawn; the app
   watches all three with `CombineLatest3`. ⌘[ and ⌘] step through Off to High

@@ -243,14 +243,9 @@ final class RemoteModel: ObservableObject {
     var effectiveTransparency: Double { Self.look(glass, transparency: transparency, blur: blur).transparency }
     var effectiveBlur: Double { Self.look(glass, transparency: transparency, blur: blur).blur }
 
-    /// Picks a glass level. Custom starts its sliders from the look it was on.
+    /// Picks a glass level. Custom keeps its own slider values, so going back to it
+    /// brings back the last ones set; until they are first set, they are Medium's.
     func setGlass(_ level: GlassLevel) {
-        guard level != glass else { return }
-        if level == .custom {
-            let from = (glass.preset?.transparency ?? 0) > 0 ? glass : .medium
-            transparency = from.preset!.transparency
-            blur = from.preset!.blur
-        }
         glass = level
     }
 

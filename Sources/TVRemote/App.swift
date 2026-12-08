@@ -351,6 +351,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         self.popoverHost = popoverHost
         popover.contentViewController = popoverHost
         popover.contentSize = popoverHost.view.frame.size
+        // Resizing the popover while it is open (Size, the typing area) puts its glass
+        // back to the regular style, which isn't see-through: set it again after.
+        popoverHost.view.postsFrameChangedNotifications = true
+        backdropWatchers.append(NotificationCenter.default.addObserver(
+            forName: NSView.frameDidChangeNotification, object: popoverHost.view, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard self?.popover.isShown == true else { return }
+                self?.updatePopoverGlass()
+                DispatchQueue.main.async { self?.updatePopoverGlass() }
+            }
+        })
         let floatingHost = makeHost(.floating, open: floatingOpen)
         self.floatingHost = floatingHost
         floating.attach(floatingHost)
