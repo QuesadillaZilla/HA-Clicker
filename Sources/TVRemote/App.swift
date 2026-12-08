@@ -54,6 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var statusItem: NSStatusItem!
     private var backdropWatchers: [Any] = []
     private var transparencyWatcher: AnyCancellable?
+    private var blurWatcher: AnyCancellable?
     private var backgroundWatcher: AnyCancellable?
     private var settingsWatcher: AnyCancellable?
     /// Settings: a popover of its own, attached to the left of the remote, which stays
@@ -74,10 +75,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         settingsPopover.animates = true
         // Clicking another app closes the remote, and Settings with it. (Both popovers stay
         // open while the app is active, since a click in one would otherwise close the other.)
+        // Also when another of the app's windows, such as About, was key: then the remote's
+        // own window never resigns key, and it would stay open over every app.
         NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification,
                                                object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, self.settingsPopover.isShown else { return }
+                guard let self, self.isOpen else { return }
                 self.close()
             }
         }
@@ -88,6 +91,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         installEditMenu()
         applyAppearance(model.appearance)
         model.onAppearanceChange = { [weak self] in self?.applyAppearance($0) }
+        model.closeRemote = { [weak self] in self?.close() }
+        model.isRemoteWindow = { [weak self] window in
+            guard let self else { return false }
+            return window === self.floating || window === self.popover.contentViewController?.view.window
+        }
         // Published values arrive before they are stored, so the new value is passed on.
         transparencyWatcher = model.$transparency.sink { [weak self] value in
             guard let self else { return }
@@ -96,6 +104,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         backgroundWatcher = model.$background.sink { [weak self] value in
             guard let self else { return }
             self.updateBackdrop(value == .solid ? 0 : self.model.transparency)
+            self.updateBlur(value == .solid ? 0 : self.model.blur)
+        }
+        blurWatcher = model.$blur.sink { [weak self] value in
+            guard let self else { return }
+            self.updateBlur(self.model.background == .solid ? 0 : value)
         }
         // After the change is stored.
         settingsWatcher = model.$showingSettings.removeDuplicates().sink { [weak self] _ in
@@ -116,7 +129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
             object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.updateBackdrop() }
+            MainActor.assumeIsolated { self?.updateBackdrop(); self?.updateBlur() }
         }
 
         HotKey.shared.action = { [weak self] in self?.toggle() }
@@ -195,12 +208,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         NSApp.mainMenu = menu
     }
 
+    /// The popover points at an invisible sliver of window just below the menu bar, not
+    /// at the status button: AppKit keeps the arrow inside the menu bar's own window, so
+    /// pointing at the button puts the tip in or on the menu bar. The tip sits `arrowGap`
+    /// below it, like other menu bar apps' popovers (the user's call).
+    private let arrowGap: CGFloat = 3
+    private lazy var arrowAnchor: NSWindow = {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1, height: 1),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = false
+        window.ignoresMouseEvents = true
+        window.level = .statusBar
+        window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        window.isReleasedWhenClosed = false
+        return window
+    }()
+
+    /// Places the anchor under the button and returns the view to point the popover at.
+    private func anchorView(below button: NSStatusBarButton) -> NSView {
+        guard let window = button.window, let screen = window.screen,
+              let view = arrowAnchor.contentView else { return button }
+        let frame = window.convertToScreen(button.convert(button.bounds, to: nil))
+        // The popover's window starts at the anchor's bottom, and its arrow's tip is drawn
+        // 3 pt inside the window (measured on macOS 26).
+        let bottom = min(frame.minY, screen.visibleFrame.maxY) - arrowGap + 3
+        arrowAnchor.setFrame(NSRect(x: frame.minX, y: bottom, width: frame.width, height: 1), display: false)
+        arrowAnchor.orderFront(nil)
+        return view
+    }
+
+    /// When the popover last closed itself (a click elsewhere, the menu bar icon included).
+    private var popoverAutoClose = Date.distantPast
+
     private var isOpen: Bool { popover.isShown || floating.isOpen }
 
     @objc private func toggle() {
         // Clicking the menu bar icon while the floating remote is open takes its focus
         // first, which closes it; that click must not open it again.
-        if !isOpen && Date().timeIntervalSince(floating.lastAutoClose) < 0.3 { return }
+        let autoClose = max(floating.lastAutoClose, popoverAutoClose)
+        if !isOpen && Date().timeIntervalSince(autoClose) < 0.3 { return }
         isOpen ? close() : open()
     }
 
@@ -212,6 +260,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         show(model.style, below: button)
         model.panel.send(true)
         activateRemote()
+        // Until the app can reach Home Assistant, Settings opens beside the remote: the
+        // welcome on first run. Shown here, as the remote opens, since `showingSettings`
+        // may already be true, and then its watcher doesn't fire.
+        if model.settings.client == nil { model.showingSettings = true }
+        updateSettingsPopover()
     }
 
     private func show(_ style: WindowStyle, below button: NSStatusBarButton) {
@@ -219,7 +272,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         case .popover:
             popover.behavior = model.showingSettings ? .applicationDefined : .transient
             popover.animates = true
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            let anchor = anchorView(below: button)
+            popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
             // The popover makes a new window and glass each time it opens.
             updatePopoverGlass()
             popoverOpen.send(true)
@@ -238,8 +292,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     /// Cross-fades to the chosen style: the old window's glass dissolves as the new one's
-    /// appears (the panel's glass sits flush with the menu bar, the popover's below its
-    /// arrow), and Settings, where the choice was made, stays where it is.
+    /// appears (the panel's glass hangs where Control Center's modules start, the
+    /// popover's below its arrow), and Settings, where the choice was made, stays where it is.
     private func switchStyle() {
         updateBackdrop()
         guard isOpen, let button = statusItem.button else { return }
@@ -292,13 +346,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// appearance, in light mode too, as Control Center's modules are: that is what turns
     /// them mid-grey behind white content. Settings has a popover of its own, so this
     /// glass is always the remote's. The panel style sets its glass in SwiftUI (`GlassPanel`).
-    private func updatePopoverGlass() {
+    private func updatePopoverGlass(reseat: Bool = false) {
         guard let frame = popover.contentViewController?.view.window?.contentView?.superview else { return }
         for case let glass as NSGlassEffectView in frame.subviews {
             glass.style = .clear
             glass.appearance = NSAppearance(named: .darkAqua)
+            // The popover keeps this glass for every later opening. The first time, it has
+            // already drawn as regular glass, and it only takes the new style once it is put
+            // in the window again: without this the first opening isn't see-through.
+            if reseat, glass !== reseatedGlass, let index = frame.subviews.firstIndex(of: glass),
+               index + 1 < frame.subviews.count {
+                reseatedGlass = glass
+                let above = frame.subviews[index + 1]
+                glass.removeFromSuperview()
+                frame.addSubview(glass, positioned: .below, relativeTo: above)
+            }
+            // Blur goes behind the glass. The popover clips the window's views to its
+            // shape, arrow included, so nothing around the remote is blurred.
+            if let popoverBlur, popoverBlur.superview !== frame
+                || frame.subviews.firstIndex(of: popoverBlur)! > frame.subviews.firstIndex(of: glass)! {
+                popoverBlur.frame = frame.bounds
+                popoverBlur.autoresizingMask = [.width, .height]
+                frame.addSubview(popoverBlur, positioned: .below, relativeTo: glass)
+            }
         }
     }
+    /// Made the first time Blur is above 0: it uses private classes, so a remote with
+    /// no blur never touches them.
+    private var popoverBlur: BackdropBlurView?
+    private weak var reseatedGlass: NSGlassEffectView?
 
     /// Glass below full transparency, or Solid, lays the window background over the popover's glass. It is
     /// a layer on the hosting view rather than a SwiftUI fill, because the popover
@@ -320,6 +396,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 ? NSColor.windowBackgroundColor.withAlphaComponent(1 - transparency).cgColor
                 : nil
         }
+    }
+
+    /// The popover's blur; the panel's is in SwiftUI (`GlassPanel`).
+    private func updateBlur(_ amount: Double? = nil) {
+        let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        let amount = reduce ? 0 : amount ?? model.effectiveBlur
+        if popoverBlur == nil && amount > 0 {
+            popoverBlur = BackdropBlurView(frame: .zero)
+            updatePopoverGlass()
+        }
+        popoverBlur?.amount = amount
     }
 
     /// Shows or closes Settings' popover to match `showingSettings` while the remote is open.
@@ -372,6 +459,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func closeSettingsPopover(animated: Bool = true, keep: Bool = false) {
         if !keep { popover.behavior = .transient }
         guard settingsPopover.isShown else { return }
+        // Focus out of Settings' text fields while they are still in their window, as
+        // for the typing area: left to SwiftUI, it can move after they're gone and crash.
+        settingsHost?.view.window?.makeFirstResponder(nil)
         settingsPopover.animates = animated
         settingsPopover.close()
         guard !keep else { return }
@@ -419,19 +509,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         probe.mark("didShow")
         // Again once the window is fully set up, in its final appearance: the glass style
         // and the transparency layer must match the settings on every opening.
-        updatePopoverGlass()
+        updatePopoverGlass(reseat: true)
         updateBackdrop()
+        updateBlur()
         popover.animates = false
+    }
+
+    /// Keys stop as closing starts, not once the animation ends, as in the panel style.
+    func popoverWillClose(_ notification: Notification) {
+        popoverOpen.send(false)
     }
 
     func popoverShouldClose(_ popover: NSPopover) -> Bool {
         popover.animates = true
+        popoverAutoClose = Date()
         return true
     }
 
     func popoverDidClose(_ notification: Notification) {
         probe.mark("didClose")
         popoverOpen.send(false)
+        arrowAnchor.orderOut(nil)
         didClose()
     }
 }

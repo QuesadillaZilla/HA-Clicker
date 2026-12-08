@@ -6,8 +6,9 @@ Read [EXPLANATION.md](EXPLANATION.md) for what the app does.
 - Menu bar app. Version 1.0.0, bundle ID `local.tvremote` (kept: changing it would lose
   everyone's saved settings, Keychain token and login item). Two styles (Settings › Remote ›
   Style): **Glass panel** (the default since 1.0, the user's call: one panel of real Liquid
-  Glass in a borderless window, `FloatingPanel.swift`, its glass flush with the menu bar's
-  bottom edge) and **Popover** (the system `NSPopover`).
+  Glass in a borderless window, `FloatingPanel.swift`, its glass 12.5 pt below the menu
+  bar, level with the top of Control Center's modules) and **Popover** (the system `NSPopover`,
+  anchored so its arrow's tip sits 3 pt below the menu bar, matched by eye to the user's other menu bar app).
 - `/Applications/TV Remote.app` was installed from the popover-only build.
 - Work after `a341a54` (tag `before-redesign`) is committed on `main`.
 - `backups/` (gitignored) holds earlier app builds and the previous handoff.
@@ -53,6 +54,8 @@ A rebuild can trigger a Keychain prompt, which only the user should answer.
 | `RemoteModel.swift` | TVs, settings, serial press queue, key-to-command mapping |
 | `HomeAssistant.swift` | REST calls, and plain-language errors (`explain`, HTTP statuses) |
 | `Keychain.swift`, `HotKey.swift` | Token storage, Carbon hotkey |
+| `Shortcuts.swift` | `Shortcut`, `RemoteAction` and their defaults, the open shortcut (migrates the old `hotKey` pref), `ShortcutRecorder` |
+| `About.swift` | The system About panel with credits and the GPL link |
 
 ## Keep these (they fix real bugs)
 
@@ -140,9 +143,21 @@ A rebuild can trigger a Keychain prompt, which only the user should answer.
   gets solid. `hasFullSizeContent` lets the layer cover the arrow. Glass panel: a rounded
   fill inside the glass shape (`GlassPanel`), since a layer on the whole view would fill the
   transparent margin. Off under Reduce Transparency, where the system glass is opaque.
+- **Blur** (experimental; Settings › Remote under Glass; stored as `blur`, 0-1, default 0;
+  `-blur 0.6` for testing). Liquid Glass has no public blur amount, so `BackdropBlurView`
+  (`Blur.swift`) is a private `CABackdropLayer` (window-server aware, as in
+  `NSVisualEffectView`) with a `gaussianBlur` `CAFilter`, up to 30 pt on a squared curve (`radius(for:)`: linear
+  spent all the visible change in the first 30%), behind the glass.
+  Popover: added to the window's frame view below its `NSGlassEffectView`
+  (`updatePopoverGlass()`), clipped to the popover's shape like the backdrop layer. Glass
+  panel: `BackdropBlur` in `GlassPanel`, clipped to the glass shape. The window server's own
+  blur (`SLSSetWindowBackgroundBlurRadius`) was tried first and blurred the whole window
+  rectangle, margin included.
 - The glass is clear glass. Popover: the popover's own `NSGlassEffectView` (the window's
   frame view's subview) gets `.style = .clear` and darkAqua (`updatePopoverGlass()`, run
-  after each `popover.show`, since every opening makes a new one). Glass panel:
+  after each `popover.show` and in `popoverDidShow`. The popover keeps one glass view for
+  every opening; the first time it has drawn as regular glass before the style is set, so
+  `popoverDidShow` takes it out and puts it back once, which redraws it clear). Glass panel:
   `.glassEffect(.clear)`, plus `GlassRim.metal` drawn over the glass: a thin lens rim lit
   from above-left, the glass's thickness glowing inside the top edge, and a soft shade
   inside the bottom one.
@@ -167,13 +182,23 @@ A rebuild can trigger a Keychain prompt, which only the user should answer.
   near-white fill under white glyphs (a real bug the user hit in light mode).
   Benchmarked: no missed frames in either style.
 - No painted rims (except the clear panel's `GlassRim`), gradients, hex colours or scale/tilt press animations.
-- Enter uses a vibrant fill one step stronger than the typing field (`Theme.okFill`);
-  `.fill` styles are flat greys that ignore the glass.
+- In the typing area only the text field has a plate (`Theme.field`, a vibrant
+  `.tertiary`; `.fill` styles are flat greys that ignore the glass). Delete and Enter are
+  bare glyphs like every other key.
 - The edge sheen (always on since 1.0; was the Edge highlight setting): a static Metal sheen (`EdgeSheen.metal`) along each control's top edge, fainter at the bottom, from
   the shape's SDF normal; 1.8x in light mode. Presses use the plain `PressHighlight`.
 - Errors say what happened and what to do (`HomeAssistant.explain` for network errors, the
   HTTP statuses in `send`). A failed press can be resent from the banner's Retry
   (`model.retryKey`, cleared by any change to `error`); the banner then stays 8 s, not 4.
+- Network: plain HTTP only where `Settings.isPrivate` allows it, backed by ATS
+  (`NSAllowsLocalNetworking` plus a `ts.net` exception; IP addresses are outside ATS).
+  `HomeAssistant` uses its own session that never follows redirects, so the token goes
+  only to the address in Settings, which `Settings.server` cuts to scheme, host and port.
+  Settings warns that http:// sends the token unencrypted.
+- Shortcuts compare by key code and modifiers only, and show names from the current
+  keyboard layout. A remote key can't take the open-remote shortcut (the recorder beeps);
+  recording the open-remote shortcut takes it from any remote key. If another app holds
+  it, Settings says so under Open remote (`openShortcutTaken`).
   An unreachable server shows "Can’t connect" under the TV's name.
 - Tried and rejected: `.glassEffect` on controls (nested glass draws flat inside the
   popover), and a red/blue chromatic fringe (the user disliked it).
@@ -194,6 +219,9 @@ A rebuild can trigger a Keychain prompt, which only the user should answer.
 - Capture only the app's window (`screencapture -x -o -l<window id>`).
 
 ## Not yet verified
+- The 1.0 additions, never seen on screen (screen capture was refused in that session):
+  the welcome, Test Connection against a real server, the Keyboard Shortcuts section and
+  recorder, About. Shortcut prefs live in `keys` (changed actions only) and `openShortcut`.
 
 - With a real mouse: clicking between the remote and Settings in both styles, clicking
   another app (both close), the hotkey, and the cross-fade when switching Style from

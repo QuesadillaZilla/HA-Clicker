@@ -22,9 +22,11 @@ final class FloatingPanel: NSPanel {
     private weak var anchor: NSStatusBarButton?
     private var placing = false
     /// The glass sits this far inside the window (`GlassPanel`'s padding, room for its
-    /// shadow). The window reaches this far above the menu bar's bottom edge so the glass
-    /// touches it, with no gap (the user's call).
+    /// shadow).
     private let glassInset: CGFloat = 12
+    /// How far the glass hangs below the menu bar: level with the top of Control Center's
+    /// modules (measured at 12.5 pt on macOS 26), the user's call.
+    private let menuBarGap: CGFloat = 12.5
 
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 10, height: 10),
@@ -78,6 +80,8 @@ final class FloatingPanel: NSPanel {
         anchor = button
         place(size: contentView?.fittingSize ?? frame.size)
         isOpen = true
+        transition += 1
+        ignoresMouseEvents = false
         guard PanelAppear.current == .fade else {
             alphaValue = 1
             orderFrontRegardless()
@@ -101,10 +105,14 @@ final class FloatingPanel: NSPanel {
     func hide() {
         guard isOpen else { return }
         isOpen = false
+        transition += 1
+        let closing = transition
+        // Clicks during the glass's way out would still press keys.
+        ignoresMouseEvents = true
         willHide()
         let finish = { [weak self] in
-            // Not if it was opened again meanwhile.
-            guard let self, !self.isOpen else { return }
+            // Only this closing: not if it was opened, or opened and closed, meanwhile.
+            guard let self, self.transition == closing else { return }
             self.orderOut(nil)
             self.onClose()
         }
@@ -112,13 +120,11 @@ final class FloatingPanel: NSPanel {
             DispatchQueue.main.asyncAfter(deadline: .now() + PanelAppear.outDuration) { finish() }
             return
         }
-        fade(to: 0, duration: Self.fadeOut) { [weak self] in
-            // Not if it was opened again while fading out.
-            guard let self, !self.isOpen else { return }
-            self.orderOut(nil)
-            self.onClose()
-        }
+        fade(to: 0, duration: Self.fadeOut) { finish() }
     }
+
+    /// Counts showings and hidings, so a closing finishes only if nothing came after it.
+    private var transition = 0
 
     // Like a transient popover: clicking anywhere else closes it. Menus the remote
     // opens (the TV menu, Settings pickers) don't take key, so they don't close it, and
@@ -140,7 +146,7 @@ final class FloatingPanel: NSPanel {
         let visible = screen?.visibleFrame ?? .zero
         // The visible frame starts at the menu bar's bottom edge, which on a Mac with a
         // notch is lower than the status button's own bounds.
-        let top = visible.maxY + glassInset
+        let top = visible.maxY - menuBarGap + glassInset
         var midX = frame.midX
         if let button = anchor, let window = button.window {
             midX = window.convertToScreen(button.convert(button.bounds, to: nil)).midX

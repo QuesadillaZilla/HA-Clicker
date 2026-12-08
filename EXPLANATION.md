@@ -35,7 +35,7 @@ HomeKit. The iPhone Remote setup through HomeKit Bridge is a separate thing.
 - **Several TVs:** switch or add them from the TV name at the top. They share one
   Home Assistant server and token.
 - **Settings:** in a popover beside the working remote: style (popover or Glass panel),
-  background (glass, with its transparency, or solid), size, TVs, server, open shortcut, launch at login.
+  background (glass, with its transparency, or solid), size, TVs, server, Test Connection, keyboard shortcuts, launch at login.
 - **Errors:** say what went wrong and what to do, with Retry for a press that failed.
 - **Feedback:** a clicked button lights up briefly.
 
@@ -45,14 +45,16 @@ HomeKit. The iPhone Remote setup through HomeKit Bridge is a separate thing.
 |---|---|
 | Arrows | Navigate |
 | Return | Select (Enter while typing) |
-| Esc / Delete | Back (Esc closes the typing area) |
+| Delete | Back |
+| Esc | Close the typing area, then Settings, then the remote |
 | Space | Play/Pause |
 | H | Home |
 | M | Mute |
 | ⌘↑ ⌘↓ or = - | Volume |
 | ⌘K | Open or close typing |
 
-The default shortcut to open the remote is ⌃⌥⌘R; you can change it in Settings.
+The default shortcut to open the remote is ⌃⌥⌘R. It and every key on the remote can be
+changed in Settings › Keyboard Shortcuts.
 
 ## Privacy and security
 

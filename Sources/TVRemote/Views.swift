@@ -40,7 +40,7 @@ struct RemoteContent: View {
         }
         // Concentric with the 48 pt controls inside the 14 pt margin.
         .glassPanel(style == .floating, cornerRadius: (38 * model.scale).rounded(),
-                    open: open, transparency: model.effectiveTransparency)
+                    open: open, transparency: model.effectiveTransparency, blur: model.effectiveBlur)
         // Like Control Center: dark clear glass and white glyphs, in light mode too. Outside
         // the glass, so the glass itself is drawn dark.
         .environment(\.colorScheme, .dark)
@@ -53,9 +53,9 @@ extension View {
     /// controls on it stay vibrant fills, since glass can't sit on glass.
     @ViewBuilder
     func glassPanel(_ on: Bool, cornerRadius: CGFloat, open: CurrentValueSubject<Bool, Never>,
-                    transparency: Double) -> some View {
+                    transparency: Double, blur: Double) -> some View {
         if on {
-            modifier(GlassPanel(cornerRadius: cornerRadius, open: open, transparency: transparency))
+            modifier(GlassPanel(cornerRadius: cornerRadius, open: open, transparency: transparency, blur: blur))
         } else {
             self
         }
@@ -87,14 +87,17 @@ struct GlassPanel: ViewModifier {
     let open: CurrentValueSubject<Bool, Never>
     /// 1 is clear glass; lower lays the window background over it, inside its shape.
     let transparency: Double
+    /// Extra blur behind the glass, 0 to 1 (`BackdropBlur`).
+    let blur: Double
     @State private var shown: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    init(cornerRadius: CGFloat, open: CurrentValueSubject<Bool, Never>, transparency: Double) {
+    init(cornerRadius: CGFloat, open: CurrentValueSubject<Bool, Never>, transparency: Double, blur: Double) {
         self.cornerRadius = cornerRadius
         self.open = open
         self.transparency = transparency
+        self.blur = blur
         _shown = State(initialValue: PanelAppear.current == .fade || open.value)
     }
 
@@ -123,6 +126,14 @@ struct GlassPanel: ViewModifier {
                                 .glassEffectTransition(.materialize)
                         }
                     }
+                }
+            }
+            // Behind the glass and inside its shape, so nothing around it is blurred.
+            .background {
+                if blur > 0 && !reduceTransparency {
+                    BackdropBlur(amount: blur, cornerRadius: cornerRadius)
+                        .clipShape(shape)
+                        .opacity(shown ? 1 : 0)
                 }
             }
             // Over the glass, under nothing: the rim stays in the margin around the controls.
@@ -207,6 +218,8 @@ private struct Expander<Content: View>: View {
 
     @State private var mounted = false
     @State private var progress = 0.0
+    /// Counts openings and closings, so a close that finishes after a reopen leaves the content in.
+    @State private var change = 0
 
     var body: some View {
         RevealLayout(progress: progress) {
@@ -217,14 +230,18 @@ private struct Expander<Content: View>: View {
         .mask(Rectangle().padding(-14))
         .opacity(progress)
         .onChange(of: open, initial: true) {
+            change += 1
             if open {
                 mounted = true
                 withAnimation(animation) { progress = 1 }
             } else {
+                // `open` here is the value this closure was made with, always false;
+                // the counter says whether anything happened since.
+                let closing = change
                 withAnimation(animation) {
                     progress = 0
                 } completion: {
-                    if !open { mounted = false }
+                    if change == closing { mounted = false }
                 }
             }
         }
@@ -443,6 +460,7 @@ struct RemoteView: View {
         menu.addItem(ActionMenuItem("Add TV…") { model.addTV() })
         menu.addItem(ActionMenuItem("Settings…") { model.showingSettings = true })
         menu.addItem(.separator())
+        menu.addItem(ActionMenuItem("About TV Remote") { showAboutPanel() })
         menu.addItem(ActionMenuItem("Quit TV Remote") { NSApp.terminate(nil) })
         menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
     }
@@ -645,42 +663,36 @@ struct RemoteView: View {
     private func handle(_ event: NSEvent) -> Bool {
         // Settings sits beside the remote: keys typed there are its own and never reach
         // the TV. The remote still works while it is open.
-        if let settings = model.settingsWindow, event.window === settings { return false }
-        let flags = event.modifierFlags.intersection([.command, .control, .option])
-        var key: RemoteKey?
-        if flags == .command {
-            switch event.keyCode {
-            case 40: setTyping(!typing); return true         // ⌘K
-            case 126: key = .volumeUp                        // ⌘↑
-            case 125: key = .volumeDown                      // ⌘↓
-            default: return false
+        let inSettings = model.settingsWindow.map { event.window === $0 } ?? false
+        guard let window = event.window, inSettings || model.isRemoteWindow?(window) == true else { return false }
+        let plain = event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift])
+        // Esc closes the nearest thing: the typing area, then Settings (like Cancel),
+        // then the remote. Never while a shortcut is being recorded: Esc is a key to record.
+        // Esc also cancels a Japanese or Chinese candidate being composed; that one is the field's.
+        let composing = (window.firstResponder as? NSTextView)?.hasMarkedText() == true
+        if plain && event.keyCode == 53 && model.recordingShortcut == nil && !composing {
+            if typing && !inSettings {
+                closeSheet()
+            } else if model.showingSettings {
+                model.error = nil
+                model.showingSettings = false
+            } else {
+                model.closeRemote?()
             }
-        } else if !flags.isEmpty {
-            return false
-        } else if typing {
-            // While typing, keys belong to the text field; Esc closes the sheet.
-            guard event.keyCode == 53 else { return false }
-            closeSheet()
             return true
-        } else {
-            // A control focused through Full Keyboard Access handles Space and Return itself.
-            if NSApp.isFullKeyboardAccessEnabled && [36, 49, 76].contains(event.keyCode) { return false }
-            switch event.keyCode {
-            case 126: key = .up
-            case 125: key = .down
-            case 123: key = .left
-            case 124: key = .right
-            case 36, 76: key = .select          // Return, keypad Enter
-            case 53, 51: key = .back            // Esc, Delete
-            case 49: key = .playPause           // Space
-            case 4: key = .home                 // H
-            case 46: key = .mute                // M
-            case 27: key = .volumeDown          // -
-            case 24: key = .volumeUp            // =
-            default: return false
-            }
         }
-        guard let key else { return false }
+        if inSettings { return false }
+        guard let (action, shortcut) = model.action(for: event) else { return false }
+        // Only shortcuts with ⌃, ⌥ or ⌘ reach past the text field.
+        if typing && !shortcut.isCombination { return false }
+        // A control focused through Full Keyboard Access handles Space and Return itself.
+        if NSApp.isFullKeyboardAccessEnabled && !shortcut.isCombination
+            && [36, 49, 76].contains(event.keyCode) { return false }
+        if action == .typing {
+            if !event.isARepeat { setTyping(!typing) }
+            return true
+        }
+        guard let key = action.key else { return false }
         light(key)
         // Key repeat only for arrows and volume, and never faster than the TV replies.
         if !event.isARepeat || (key.hold == .repeats && !model.isBusy) { model.press(key) }

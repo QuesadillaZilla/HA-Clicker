@@ -42,13 +42,27 @@ struct Settings: Equatable {
         return s
     }
 
-    /// Returns false if the token could not be stored.
-    func save() -> Bool {
+    /// Everything but the token, which `apply` saves to the Keychain first.
+    func save() {
         let d = UserDefaults.standard
         d.set(url, forKey: "url")
         d.set(try? JSONEncoder().encode(tvs), forKey: "tvs")
         d.set(current.id.uuidString, forKey: "selectedTV")
-        return Keychain.save(token)
+    }
+
+    /// The server alone: scheme, host and port. A pasted dashboard address such as
+    /// http://ha:8123/lovelace/0 still reaches the API at http://ha:8123/api/.
+    static func server(_ address: String) -> URL? {
+        guard var parts = URLComponents(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let scheme = parts.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              let host = parts.host, !host.isEmpty else { return nil }
+        parts.scheme = scheme
+        parts.user = nil
+        parts.password = nil
+        parts.path = ""
+        parts.query = nil
+        parts.fragment = nil
+        return parts.url
     }
 
     var trimmed: Settings {
@@ -85,8 +99,8 @@ struct Settings: Equatable {
     }
 
     var client: HomeAssistant? {
-        guard !token.isEmpty, let u = URL(string: url),
-              let host = u.host,
+        guard !token.isEmpty, let u = Self.server(url),
+              let host = u.host(percentEncoded: false),
               u.scheme == "https" || (u.scheme == "http" && Self.isPrivate(host)) else { return nil }
         return HomeAssistant(baseURL: u, token: token)
     }
@@ -120,19 +134,42 @@ final class RemoteModel: ObservableObject {
     /// The press that just failed to reach the TV, which the error banner can retry.
     /// Set after its error.
     @Published var retryKey: RemoteKey?
+    /// Whether the press to retry was a long one.
+    private var retryLong = false
     /// True while Settings is showing beside the remote.
     @Published var showingSettings: Bool
     /// Settings' window while it is open: keys typed there never reach the TV.
     weak var settingsWindow: NSWindow?
 
-    @Published var hotKey = HotKeyChoice(rawValue: UserDefaults.standard.string(forKey: "hotKey") ?? "")
-        ?? .controlOptionCommandR
+    /// Opens the remote from any app; nil is off.
+    @Published var openShortcut = OpenShortcut.load()
+    /// The keys that work while the remote is open. Only changed actions are saved.
+    @Published var keys: [RemoteAction: [Shortcut]] = {
+        guard let data = UserDefaults.standard.data(forKey: "keys"),
+              let saved = try? JSONDecoder().decode([String: [Shortcut]].self, from: data) else { return [:] }
+        return Dictionary(uniqueKeysWithValues: saved.compactMap { k, v in RemoteAction(rawValue: k).map { ($0, v) } })
+    }()
+    /// Stops the shortcut recorder that is listening, if one is.
+    var recordingShortcut: (() -> Void)?
     @Published var launchAtLogin = SMAppService.mainApp.status == .enabled
 
     var addingTV = false
 
     /// True while the typing area is expanded below the remote.
-    @Published var typing = false
+    @Published var typing = false {
+        willSet { if typing && !newValue { endTextEditing() } }
+    }
+
+    /// Takes focus out of the typing field while it is still in its window. Left to
+    /// SwiftUI, focus moves after the field is gone, and AppKit raises an exception
+    /// that ends the app.
+    private func endTextEditing() {
+        for window in NSApp.windows where window !== settingsWindow {
+            if let editor = window.firstResponder as? NSTextView, editor.isFieldEditor {
+                window.makeFirstResponder(nil)
+            }
+        }
+    }
 
     /// True while the popover is open. The remote's views stay alive between openings,
     /// so they listen here rather than for onAppear and onDisappear; a view that
@@ -169,6 +206,14 @@ final class RemoteModel: ObservableObject {
         didSet { UserDefaults.standard.set(transparency, forKey: "transparency") }
     }
 
+    /// Extra blur behind the glass, 0 to 1 (`BackdropBlurView`).
+    static let defaultBlur = 0.0
+    @Published var blur = min(1, max(0, UserDefaults.standard.double(forKey: "blur"))) {
+        didSet { UserDefaults.standard.set(blur, forKey: "blur") }
+    }
+    /// The blur the window gets: none under Solid, where nothing behind shows.
+    var effectiveBlur: Double { background == .solid ? 0 : blur }
+
     /// What the window draws: the glass's transparency, or 0 under Solid.
     var effectiveTransparency: Double { background == .solid ? 0 : transparency }
 
@@ -182,11 +227,17 @@ final class RemoteModel: ObservableObject {
         scale = Self.defaultScale
         background = .glass
         transparency = Self.defaultTransparency
+        blur = Self.defaultBlur
     }
 
     @Published var appearance = AppearanceChoice(
         rawValue: UserDefaults.standard.string(forKey: "appearance") ?? "") ?? .automatic
     var onAppearanceChange: ((AppearanceChoice) -> Void)?
+    /// Closes the remote's window, set by the app (Esc).
+    var closeRemote: (() -> Void)?
+    /// Whether a window is the remote's own, set by the app. Keys typed anywhere else,
+    /// such as the About window, never reach the TV.
+    var isRemoteWindow: ((NSWindow) -> Bool)?
     /// True after a request failed to reach Home Assistant at all.
     @Published var unreachable = false
 
@@ -202,17 +253,75 @@ final class RemoteModel: ObservableObject {
     /// True while a press is still waiting on Home Assistant.
     var isBusy: Bool { pending > 0 }
 
+    /// True when another app holds the open-remote shortcut. Shown in Settings beside it:
+    /// at launch the remote is closed, so a passing error would never be seen.
+    @Published var openShortcutTaken = false
+
     func registerHotKey() {
-        if !HotKey.shared.register(hotKey) {
-            error = "Could not register \(hotKey.title). Pick another shortcut."
-        }
+        let taken = !HotKey.shared.register(openShortcut)
+        if taken != openShortcutTaken { openShortcutTaken = taken }
     }
 
-    func setHotKey(_ choice: HotKeyChoice) {
-        hotKey = choice
-        UserDefaults.standard.set(choice.rawValue, forKey: "hotKey")
-        error = nil
+    /// Takes the shortcut from any remote key too: pressed with the remote open, the
+    /// global shortcut wins and closes it.
+    @discardableResult
+    func setOpenShortcut(_ shortcut: Shortcut?) -> Bool {
+        if let shortcut {
+            for action in RemoteAction.allCases where shortcuts(for: action).contains(shortcut) {
+                keys[action] = shortcuts(for: action).filter { $0 != shortcut }
+            }
+            saveKeys()
+        }
+        openShortcut = shortcut
+        OpenShortcut.save(shortcut)
         registerHotKey()
+        return true
+    }
+
+    func shortcuts(for action: RemoteAction) -> [Shortcut] {
+        keys[action] ?? action.defaults
+    }
+
+    /// The action a key press runs while the remote is open, and the shortcut it matched.
+    func action(for event: NSEvent) -> (action: RemoteAction, shortcut: Shortcut)? {
+        for action in RemoteAction.allCases {
+            if let shortcut = shortcuts(for: action).first(where: { $0.matches(event) }) {
+                return (action, shortcut)
+            }
+        }
+        return nil
+    }
+
+    /// Nil removes the action's shortcuts. A shortcut moves here from any other action.
+    /// Returns false for the open-remote shortcut, which would close the remote instead.
+    @discardableResult
+    func setShortcut(_ shortcut: Shortcut?, for action: RemoteAction) -> Bool {
+        if let shortcut, shortcut == openShortcut { return false }
+        if let shortcut {
+            for other in RemoteAction.allCases where other != action {
+                let list = shortcuts(for: other)
+                if list.contains(shortcut) { keys[other] = list.filter { $0 != shortcut } }
+            }
+        }
+        keys[action] = shortcut.map { [$0] } ?? []
+        saveKeys()
+        return true
+    }
+
+    var keysAreDefault: Bool {
+        RemoteAction.allCases.allSatisfy { shortcuts(for: $0) == $0.defaults }
+    }
+
+    func restoreDefaultKeys() {
+        keys = [:]
+        saveKeys()
+    }
+
+    private func saveKeys() {
+        let changed = keys.filter { $0.value != $0.key.defaults }
+        keys = changed
+        let saved = Dictionary(uniqueKeysWithValues: changed.map { ($0.key.rawValue, $0.value) })
+        UserDefaults.standard.set(try? JSONEncoder().encode(saved), forKey: "keys")
     }
 
     func setLaunchAtLogin(_ on: Bool) {
@@ -244,8 +353,14 @@ final class RemoteModel: ObservableObject {
             error = "\(tv.name.isEmpty ? "A TV" : tv.name) needs a name, a remote. entity and a media_player. entity."
             return
         }
+        // The token first: if the Keychain refuses it, nothing changes and Settings stays open.
+        guard Keychain.save(new.token) else {
+            error = "TV Remote couldn’t save the token to the Keychain. Try Save again."
+            return
+        }
         settings = new
-        error = new.save() ? nil : "Could not save the token to the Keychain."
+        new.save()
+        error = nil
         showingSettings = false
     }
 
@@ -269,24 +384,29 @@ final class RemoteModel: ObservableObject {
     func press(_ key: RemoteKey, long: Bool = false) -> Task<Void, Never> {
         pending += 1
         let previous = queue
+        // The TV and server as they are now: a Save while this waits in the queue must
+        // not send one TV's entity to another server.
         let tv = settings.current
+        let client = settings.client
         let task = Task {
             await previous?.value
             defer { pending -= 1 }
             // Screenshot mode never talks to Home Assistant.
             if offline { return }
-            guard let client = settings.client else {
+            guard let client else {
                 error = "Add your Home Assistant details in Settings."
                 return
             }
             do {
                 try await perform(key, long: long, on: tv, client)
-                error = nil
-                unreachable = false
+                // Only when they change: assigning a published value redraws the remote.
+                if error != nil { error = nil }
+                if unreachable { unreachable = false }
             } catch {
                 unreachable = error is URLError
                 self.error = (error as? URLError).map(client.explain) ?? error.localizedDescription
                 retryKey = key
+                retryLong = long
             }
         }
         queue = task
@@ -296,8 +416,9 @@ final class RemoteModel: ObservableObject {
     /// Sends the press that failed again.
     func retry() {
         guard let key = retryKey else { return }
+        let long = retryLong
         error = nil
-        press(key)
+        press(key, long: long)
     }
 
     private func perform(_ key: RemoteKey, long: Bool, on tv: TV, _ client: HomeAssistant) async throws {

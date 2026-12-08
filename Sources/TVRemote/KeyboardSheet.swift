@@ -8,6 +8,8 @@ struct KeyboardSheet: View {
     @Environment(\.theme) private var theme
     @StateObject private var mirror = TextMirror()
     @FocusState private var focused: Bool
+    /// True from Enter until it has reached the TV, so a second Enter doesn't send another.
+    @State private var submitting = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -16,15 +18,10 @@ struct KeyboardSheet: View {
             HStack(spacing: 8) {
                 HoldButton(model: model, key: .delete, label: "Delete",
                            interval: .milliseconds(100), action: deleteLast) {
-                    keyIcon("delete.left")
-                        .controlSurface(Capsule())
-                        .contentShape(Capsule())
+                    keyIcon("delete.left.fill")
                 }
                 Button(action: submit) {
                     keyIcon("return")
-                        // Brighter than Delete, matching the OK button.
-                        .controlSurface(Capsule(), fill: theme.okFill)
-                        .contentShape(Capsule())
                 }
                 .buttonStyle(GlassButtonStyle())
                 .accessibilityLabel("Enter")
@@ -64,10 +61,15 @@ struct KeyboardSheet: View {
         .controlSurface(Capsule(), fill: theme.field)
     }
 
+    /// Bare glyphs like the remote's other keys; only the text field keeps a plate.
     private func keyIcon(_ symbol: String) -> some View {
         Image(systemName: symbol)
-            .font(.system(size: 17, weight: .medium))
+            .font(.system(size: Glyph.medium, weight: Glyph.weight))
+            .foregroundStyle(theme.text)
+            .frame(width: 44, height: 44)
+            .modifier(GlyphPress(shape: Circle()))
             .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 44)
+            .contentShape(Rectangle())
     }
 
     private func deleteLast() {
@@ -83,7 +85,10 @@ struct KeyboardSheet: View {
     }
 
     private func submit() {
+        guard !submitting else { return }
+        submitting = true
         Task {
+            defer { submitting = false }
             let text = mirror.text
             await mirror.sync(with: model).value
             // Stay open if the text did not all arrive.

@@ -4,6 +4,15 @@ struct HomeAssistant {
     let baseURL: URL
     let token: String
 
+    /// Never follows redirects: the token goes only to the address in Settings, never on
+    /// to another host or from https down to http. Home Assistant's API doesn't redirect.
+    private static let session = URLSession(configuration: .ephemeral, delegate: NoRedirects(), delegateQueue: nil)
+
+    private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest) async -> URLRequest? { nil }
+    }
+
     struct Failure: LocalizedError {
         let errorDescription: String?
     }
@@ -36,11 +45,21 @@ struct HomeAssistant {
     /// Returns the entity's state string and attributes.
     func state(of entity: String) async throws -> (state: String, attributes: [String: Any]) {
         let data = try await send(makeRequest("api/states/\(entity)"))
-        let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        // A proxy's HTML page is "not understood", not a Cocoa parsing error.
+        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         guard let state = json?["state"] as? String else {
             throw Failure(errorDescription: "Home Assistant sent a reply TV Remote doesn’t understand. Check the entity IDs in Settings.")
         }
         return (state, json?["attributes"] as? [String: Any] ?? [:])
+    }
+
+    /// Every entity Home Assistant has. Also proves the address and token work.
+    func entityIDs() async throws -> [String] {
+        let data = try await send(makeRequest("api/states"))
+        guard let list = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else {
+            throw Failure(errorDescription: "That address answered, but not like Home Assistant. Check the server address.")
+        }
+        return list.compactMap { $0["entity_id"] as? String }.sorted()
     }
 
     private func makeRequest(_ path: String) -> URLRequest {
@@ -51,10 +70,12 @@ struct HomeAssistant {
     }
 
     private func send(_ request: URLRequest) async throws -> Data {
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await Self.session.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         switch status {
         case 200..<300: return data
+        case 300..<400:
+            throw Failure(errorDescription: "That address redirects somewhere else. Enter the address Home Assistant itself uses, such as https://homeassistant.example.com.")
         case 401, 403:
             throw Failure(errorDescription: "Home Assistant didn’t accept the access token. Make a new one and paste it in Settings.")
         case 404:

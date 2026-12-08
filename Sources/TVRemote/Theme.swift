@@ -61,8 +61,6 @@ struct Theme {
     }
     /// The typing field.
     var field: AnyShapeStyle { AnyShapeStyle(.tertiary) }
-    /// Enter: one step stronger than the field, vibrant like it.
-    var okFill: AnyShapeStyle { AnyShapeStyle(.secondary.opacity(0.55)) }
     /// The sent / error banner over row 1 must hide the header, so it is opaque.
     var banner: AnyShapeStyle { AnyShapeStyle(.background) }
 }

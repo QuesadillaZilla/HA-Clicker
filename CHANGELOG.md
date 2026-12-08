@@ -10,6 +10,11 @@ First public release.
 - Popover or Glass panel style, glass or solid background, adjustable transparency and size.
 - Live typing into the TV's text fields.
 - Several TVs on one Home Assistant server.
-- Keyboard control and a global shortcut to open the remote.
+- Keyboard control, with every shortcut changeable in Settings, including the one that
+  opens the remote from any app.
+- Esc closes the typing area, then Settings, then the remote.
+- A first-run welcome and a Test Connection button that checks the server, token and
+  entities, and offers the entities Home Assistant has when one is wrong.
+- An About window with the version and license.
 - Plain-language errors with a Retry button.
 - Universal app for Apple silicon and Intel Macs, macOS 26 or later.

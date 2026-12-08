@@ -32,14 +32,18 @@ The remote lives in the menu bar. Click its icon, or press ⌃⌥⌘R, to open i
 
 ## Set up
 
-On first launch Settings opens beside the remote. Enter:
+On first launch Settings opens beside the remote with a short welcome. Enter:
 
 - **Server**: your Home Assistant address, such as `https://homeassistant.local:8123`.
   Plain `http://` works only for local, private-network and Tailscale addresses.
 - **Access token**: in Home Assistant, open your profile, go to **Security**, and
-  create a long-lived access token. TV Remote keeps it in your Keychain.
+  create a long-lived access token (**Make a Token…** opens that page). TV Remote keeps it
+  in your Keychain.
 - **Remote** and **Media player**: the TV's two entity IDs from the Android TV Remote
   integration, such as `remote.living_room_tv` and `media_player.living_room_tv`.
+
+Click **Test Connection** to check the server, the token and both entities before you
+save. If an entity isn't found, it lists the ones Home Assistant has so you can pick.
 
 To add more TVs, click the TV's name on the remote and choose **Add TV…**. All TVs
 share one Home Assistant server.
@@ -54,17 +58,23 @@ the TV.
 |---|---|
 | Arrows | Navigate |
 | Return | Select (Enter while typing) |
-| Esc / Delete | Back (Esc closes the typing area) |
+| Delete | Back |
+| Esc | Close the typing area, then Settings, then the remote |
 | Space | Play/Pause |
 | H | Home |
 | M | Mute |
 | ⌘↑ ⌘↓ or = - | Volume up / down |
 | ⌘K | Open or close the typing area |
 
+These are the defaults. To change any of them, or the shortcut that opens the remote, go
+to Settings › Keyboard Shortcuts, click a shortcut and press the new keys. Power has no
+key until you give it one.
+
 The remote hangs from the menu bar as a panel of glass, like Control Center. Settings
 can show it in a popover instead, and has a glass or solid background (and how much of the glass shows
-through), the remote's size, the shortcut that
-opens it, and launch at login.
+through), the remote's size,
+keyboard shortcuts, and launch at login. **About TV Remote** is in the menu under the TV's
+name.
 
 ## Build from source
 
@@ -83,7 +93,8 @@ open "build/TV Remote.app"
 DMG in `dist/`.
 
 Builds are signed ad hoc, so after installing a new build macOS may ask once whether
-TV Remote can use its Keychain item.
+TV Remote can use its Keychain item. Click Always Allow. If you click Deny, Settings
+says so, and you can paste the token again.
 
 For screenshots without touching your saved settings:
 `"build/TV Remote.app/Contents/MacOS/TVRemote" --preview --open [--show typing|settings]`
