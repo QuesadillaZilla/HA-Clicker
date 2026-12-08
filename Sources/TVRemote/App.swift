@@ -351,17 +351,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         self.popoverHost = popoverHost
         popover.contentViewController = popoverHost
         popover.contentSize = popoverHost.view.frame.size
-        // Resizing the popover while it is open (Size, the typing area) puts its glass
-        // back to the regular style, which isn't see-through: set it again after.
-        popoverHost.view.postsFrameChangedNotifications = true
-        backdropWatchers.append(NotificationCenter.default.addObserver(
-            forName: NSView.frameDidChangeNotification, object: popoverHost.view, queue: .main) { [weak self] _ in
+        // Resizing the open popover (Size, the typing area) puts its glass back to the
+        // regular style, not see-through; `ClearGlassLock` stops that. Should it ever not
+        // (the private setter gone), this sets the style back just before Core Animation
+        // commits (order 2000000). That alone still flickers during a resize.
+        let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue,
+                                                          true, 1_999_999) { [weak self] _, _ in
             MainActor.assumeIsolated {
-                guard self?.popover.isShown == true else { return }
-                self?.updatePopoverGlass()
-                DispatchQueue.main.async { self?.updatePopoverGlass() }
+                // Only a look at one view's style while nothing changed.
+                guard let self, self.popover.isShown,
+                      let frame = self.popover.contentViewController?.view.window?.contentView?.superview,
+                      frame.subviews.contains(where: { ($0 as? NSGlassEffectView)?.style == .regular })
+                else { return }
+                self.updatePopoverGlass()
             }
-        })
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
         let floatingHost = makeHost(.floating, open: floatingOpen)
         self.floatingHost = floatingHost
         floating.attach(floatingHost)
@@ -390,6 +395,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         for case let glass as NSGlassEffectView in frame.subviews {
             glass.style = .clear
             glass.appearance = NSAppearance(named: .darkAqua)
+            ClearGlassLock.lock(glass)
             // The popover keeps this glass for every later opening. The first time, it has
             // already drawn as regular glass, and it only takes the new style once it is put
             // in the window again: without this the first opening isn't see-through.
@@ -570,5 +576,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popoverOpen.send(false)
         arrowAnchor.orderOut(nil)
         didClose()
+    }
+}
+
+/// Keeps the popover's glass clear while the open popover resizes (Size, the typing
+/// area). At every step `NSPopoverFrame` reshapes its arrow and sets the glass's
+/// private variant, which makes it regular, not see-through; setting the style back
+/// afterwards still drew regular glass for that frame, so the remote flickered. Here
+/// that setter passes the clear variant through instead, for the locked glass only.
+/// Private API: without the setter nothing is changed and the run-loop observer in
+/// `attachContents` still sets the style back.
+@MainActor
+enum ClearGlassLock {
+    private static let views = NSHashTable<NSGlassEffectView>.weakObjects()
+    /// The variant the clear style sets, read once it is set.
+    nonisolated(unsafe) private static var clearVariant: Int?
+    private static var installed = false
+
+    static func lock(_ glass: NSGlassEffectView) {
+        guard glass.style == .clear else { return }
+        install()
+        if clearVariant == nil, let variant = variant(of: glass) { clearVariant = variant }
+        views.add(glass)
+    }
+
+    private static func variant(of glass: NSGlassEffectView) -> Int? {
+        let selector = NSSelectorFromString("_variant")
+        guard let method = class_getInstanceMethod(NSGlassEffectView.self, selector) else { return nil }
+        typealias Getter = @convention(c) (AnyObject, Selector) -> Int
+        return unsafeBitCast(method_getImplementation(method), to: Getter.self)(glass, selector)
+    }
+
+    private static func install() {
+        guard !installed else { return }
+        installed = true
+        let selector = NSSelectorFromString("set_variant:")
+        guard let method = class_getInstanceMethod(NSGlassEffectView.self, selector) else { return }
+        typealias Setter = @convention(c) (AnyObject, Selector, Int) -> Void
+        let original = unsafeBitCast(method_getImplementation(method), to: Setter.self)
+        let block: @convention(block) (AnyObject, Int) -> Void = { view, variant in
+            var variant = variant
+            if let clear = clearVariant, let glass = view as? NSGlassEffectView,
+               Thread.isMainThread, MainActor.assumeIsolated({ views.contains(glass) }) {
+                variant = clear
+            }
+            original(view, selector, variant)
+        }
+        method_setImplementation(method, imp_implementationWithBlock(block))
     }
 }

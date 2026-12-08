@@ -81,8 +81,17 @@ A rebuild can trigger a Keychain prompt, which only the user should answer.
 - `popoverDidShow` re-applies the glass style and the background layer on every opening.
 - Settings order once connected: Remote, TVs, Keyboard Shortcuts, Home Assistant, Test
   Connection, General. The whole "Remote Controls" row opens its list, not just the chevron.
-- Resizing the open popover (Size, the typing area) resets its glass to the regular style,
-  so a frame-change observer on the hosting view (`attachContents`) sets it again.
+- Resizing the open popover (Size, the typing area) resets its glass to the regular style
+  at every step: `NSPopoverFrame _setAnchorPoint:reshape:` sets the glass's private
+  `_variant` (20, popover glass), which KVO doesn't see and which comes after the window's
+  resize notice. Setting the style back before each Core Animation commit still drew
+  regular glass during the whole resize (recorded at display rate: the remote went
+  frosted, then snapped clear), and doing it without animation made it flip every frame.
+  `ClearGlassLock` (`App.swift`) replaces `set_variant:` on `NSGlassEffectView` and, for
+  the popover's glass only, passes the clear style's variant through instead: recorded,
+  the glass stays clear on every frame. Private API, so it checks the selectors exist;
+  the run-loop observer in `attachContents` is the fallback. Changing the glass's class
+  at run time made the popover drop its glass: don't.
 - `didClose()` ignores a close while the remote is open: switching styles closes the
   old window as the new one opens, and its did-close notice arrives after.
 - `ScaledLayout` animates Size between its three steps.
