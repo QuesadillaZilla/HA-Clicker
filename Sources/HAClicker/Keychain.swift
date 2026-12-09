@@ -6,7 +6,7 @@ enum Keychain {
     private static var query: [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "local.tvremote",
+            kSecAttrService as String: "io.github.quesadillazilla.haclicker",
             kSecAttrAccount as String: "ha-token",
         ]
     }

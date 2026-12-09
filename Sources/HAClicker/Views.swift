@@ -442,11 +442,11 @@ struct RemoteView: View {
             menu.addItem(item)
         }
         menu.addItem(.separator())
-        menu.addItem(ActionMenuItem("Add TV…") { model.addTV() })
+        menu.addItem(ActionMenuItem("Add Device…") { model.addTV() })
         menu.addItem(ActionMenuItem("Settings…") { model.showingSettings = true })
         menu.addItem(.separator())
-        menu.addItem(ActionMenuItem("About TV Remote") { showAboutPanel() })
-        menu.addItem(ActionMenuItem("Quit TV Remote") { NSApp.terminate(nil) })
+        menu.addItem(ActionMenuItem("About HA-Clicker") { showAboutPanel() })
+        menu.addItem(ActionMenuItem("Quit HA-Clicker") { NSApp.terminate(nil) })
         // At the pointer for a click; below the button when opened from the keyboard or
         // VoiceOver, where the pointer may be anywhere.
         let clicked = [.leftMouseUp, .leftMouseDown].contains(NSApp.currentEvent?.type)

@@ -84,8 +84,8 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
             if Keychain.readFailed && draft.token.isEmpty {
-                Label("macOS didn’t let TV Remote read its saved token. Paste it again, or quit "
-                      + "TV Remote, reopen it and click Always Allow when macOS asks.",
+                Label("macOS didn’t let HA-Clicker read its saved token. Paste it again, or quit "
+                      + "HA-Clicker, reopen it and click Always Allow when macOS asks.",
                       systemImage: "key.slash")
                     .foregroundStyle(.orange)
             }
@@ -106,36 +106,38 @@ struct SettingsView: View {
 
     private var tvs: some View {
         Section {
-            LabeledContent("TV") {
+            LabeledContent("Device") {
                 HStack(spacing: 6) {
-                    Picker("TV", selection: $editing) {
+                    Picker("Device", selection: $editing) {
                         ForEach(draft.tvs) { Text($0.name.isEmpty ? "Unnamed" : $0.name).tag($0.id) }
                     }
                     .labelsHidden()
                     .fixedSize()
                     ControlGroup {
                         Button(action: addDraftTV) { Image(systemName: "plus") }
-                            .help("Add TV")
-                            .accessibilityLabel("Add TV")
+                            .help("Add Device")
+                            .accessibilityLabel("Add Device")
                         Button(action: removeDraftTV) { Image(systemName: "minus") }
-                            .help("Remove this TV")
-                            .accessibilityLabel("Remove this TV")
+                            .help("Remove this device")
+                            .accessibilityLabel("Remove this device")
                             .disabled(draft.tvs.count < 2)
                     }
                     .fixedSize()
                 }
             }
-            TextField("Name", text: tvField(\.name)).autocorrectionDisabled()
-            TextField("Subtitle", text: subtitle).autocorrectionDisabled()
+            TextField("Name", text: tvField(\.name), prompt: Text("Required"))
+                .autocorrectionDisabled()
+            TextField("Subtitle", text: subtitle, prompt: Text("Optional"))
+                .autocorrectionDisabled()
             TextField("Remote", text: tvField(\.remoteEntity), prompt: Text("remote.living_room_tv"))
                 .autocorrectionDisabled()
             TextField("Media player", text: tvField(\.playerEntity),
                       prompt: Text("media_player.living_room_tv"))
                 .autocorrectionDisabled()
         } header: {
-            Text("TVs")
+            Text("Devices")
         } footer: {
-            note("Entity IDs from the Android TV Remote integration. All TVs share one Home Assistant server.")
+            note("Entity IDs from the Android TV Remote integration. All devices share one Home Assistant server.")
         }
     }
 
@@ -201,8 +203,8 @@ struct SettingsView: View {
     private var welcome: some View {
         Section {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Welcome to TV Remote").font(.headline)
-                Text("TV Remote controls an Android or Google TV through Home Assistant. You need:")
+                Text("Welcome to HA-Clicker").font(.headline)
+                Text("HA-Clicker controls an Android or Google TV through Home Assistant. You need:")
                 VStack(alignment: .leading, spacing: 4) {
                     Label("Home Assistant, reachable from this Mac", systemImage: "house")
                     Label("Its Android TV Remote integration, set up for your TV", systemImage: "appletvremote.gen4")
@@ -234,7 +236,7 @@ struct SettingsView: View {
                 if !check.players.isEmpty { suggestions("Media player", check.players, \.playerEntity) }
             }
         } footer: {
-            note("Checks the server, the token and this TV’s two entities, without saving.")
+            note("Checks the server, the token and this device’s two entities, without saving.")
         }
     }
 
@@ -294,7 +296,7 @@ struct SettingsView: View {
 
     private var footer: some View {
         HStack {
-            Button("Quit TV Remote") { NSApp.terminate(nil) }
+            Button("Quit HA-Clicker") { NSApp.terminate(nil) }
                 .buttonStyle(.borderless)
                 .foregroundStyle(.secondary)
             Spacer()
@@ -360,13 +362,15 @@ struct SettingsView: View {
                 let ids = try await client.entityIDs()
                 let missing = [tv.remoteEntity, tv.playerEntity].filter { !ids.contains($0) }
                 if missing.isEmpty {
-                    check = ConnectionCheck(ok: true, message: "Connected. \(tv.name.isEmpty ? "This TV" : tv.name) is ready.")
+                    check = ConnectionCheck(ok: true, message: "Connected. \(tv.name.isEmpty ? "This device" : tv.name) is ready.")
                 } else {
                     let remotes = ids.contains(tv.remoteEntity) ? [] : ids.filter { $0.hasPrefix("remote.") }
                     let players = ids.contains(tv.playerEntity) ? [] : ids.filter { $0.hasPrefix("media_player.") }
                     let found = remotes.isEmpty && players.isEmpty ? "" : " Choose the right one below."
                     check = ConnectionCheck(ok: false,
-                                            message: "Connected, but Home Assistant has no \(missing.joined(separator: " or ")).\(found)",
+                                            message: missing.contains("")
+                                                ? "Connected. Choose this device’s entities below."
+                                                : "Connected, but Home Assistant has no \(missing.filter { !$0.isEmpty }.joined(separator: " or ")).\(found)",
                                             remotes: remotes, players: players)
                 }
             } catch let error as URLError {
@@ -378,7 +382,7 @@ struct SettingsView: View {
     }
 
     private func addDraftTV() {
-        let tv = TV(name: "TV \(draft.tvs.count + 1)", remoteEntity: "remote.", playerEntity: "media_player.")
+        let tv = TV()
         draft.tvs.append(tv)
         editing = tv.id
     }

@@ -49,7 +49,7 @@ struct HomeAssistant {
         // A proxy's HTML page is "not understood", not a Cocoa parsing error.
         let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         guard let state = json?["state"] as? String else {
-            throw Failure(errorDescription: "Home Assistant sent a reply TV Remote doesn’t understand. Check the entity IDs in Settings.")
+            throw Failure(errorDescription: "Home Assistant sent a reply HA-Clicker doesn’t understand. Check the entity IDs in Settings.")
         }
         return (state, json?["attributes"] as? [String: Any] ?? [:])
     }
@@ -74,7 +74,7 @@ struct HomeAssistant {
 
     /// `notFound` is what a 404 means for this request: by default, a wrong entity ID.
     private func send(_ request: URLRequest,
-                      notFound: String = "Home Assistant doesn’t know this TV’s entities. Check the entity IDs in Settings.")
+                      notFound: String = "Home Assistant doesn’t know this device’s entities. Check the entity IDs in Settings.")
         async throws -> Data {
         let (data, response) = try await Self.session.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0

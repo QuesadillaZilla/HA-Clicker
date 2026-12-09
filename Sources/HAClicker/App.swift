@@ -2,7 +2,7 @@ import Combine
 import SwiftUI
 
 @main
-struct TVRemoteApp {
+struct HAClickerApp {
     @MainActor static func main() {
         graphiteAccent()
         let app = NSApplication.shared
@@ -70,7 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         // A template image, so it follows the menu bar rather than the remote's appearance.
         statusItem.button?.image = NSImage(systemSymbolName: "appletvremote.gen4",
-                                           accessibilityDescription: "TV Remote")
+                                           accessibilityDescription: "HA-Clicker")
         statusItem.button?.target = self
         statusItem.button?.action = #selector(toggle)
         // A right-click (or Control-click) shows the menu instead of the remote.
@@ -272,7 +272,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self.model.showingSettings = true
         })
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Quit TV Remote", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Quit HA-Clicker", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         // Shown the system's way for a menu bar item, then taken off so a left click
         // still opens the remote.
         statusItem.menu = menu

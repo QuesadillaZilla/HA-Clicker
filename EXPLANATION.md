@@ -1,6 +1,6 @@
-# TV Remote: what it is and how it works
+# HA-Clicker: what it is and how it works
 
-TV Remote is a small Mac menu bar app that controls a Google TV, in the spirit of the
+HA-Clicker is a small Mac menu bar app that controls a Google TV, in the spirit of the
 Remote in iOS Control Center. Click the remote icon in the menu bar (or press the
 shortcut) and a popover drops down with the controls.
 
@@ -32,10 +32,10 @@ HomeKit. The iPhone Remote setup through HomeKit Bridge is a separate thing.
 - **Hold:** arrows and volume repeat; OK, Back, Home and Play/Pause send a long press.
 - **Typing:** the keyboard button expands the popover downward. Text appears on the
   TV as you type; Delete, Enter and dictation are there too.
-- **Several TVs:** switch or add them from the TV name at the top. They share one
+- **Several devices:** switch or add them from the device name at the top. They share one
   Home Assistant server and token.
 - **Settings:** in a popover beside the working remote: style (popover or Glass panel),
-  glass level (Off, Low, Medium, High, or Custom with transparency and blur), size (Small, Medium, Large), TVs, server, Test Connection, keyboard shortcuts, launch at login.
+  glass level (Off, Low, Medium, High, or Custom with transparency and blur), size (Small, Medium, Large), devices, server, Test Connection, keyboard shortcuts, launch at login.
 - **Errors:** say what went wrong and what to do, with Retry for a press that failed.
 - **Feedback:** a clicked button lights up briefly.
 
@@ -58,7 +58,7 @@ changed in Settings › Keyboard Shortcuts.
 
 ## Privacy and security
 
-- The token is stored in the macOS Keychain. The server address and TVs are stored in
+- The token is stored in the macOS Keychain. The server address and devices are stored in
   the app's preferences.
 - Plain HTTP is allowed only to local, private-network and Tailscale addresses.
   Anything else needs HTTPS.

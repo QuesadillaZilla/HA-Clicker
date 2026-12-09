@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds "build/TV Remote.app" with swiftc and the Metal compiler.
+# Builds "build/HA-Clicker.app" with swiftc and the Metal compiler.
 set -eu
 cd "$(dirname "$0")"
-app="build/TV Remote.app"
+app="build/HA-Clicker.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS"
 # Some Command Line Tools installs keep a stale module.modulemap next to
@@ -26,10 +26,10 @@ fi
 archs="${ARCHS:-$(uname -m)}"
 for arch in $archs; do
     swiftc "$@" -O -parse-as-library -swift-version 6 -target "$arch-apple-macos26.0" \
-        Sources/TVRemote/*.swift -o "build/TVRemote-$arch"
+        Sources/HAClicker/*.swift -o "build/HAClicker-$arch"
 done
-lipo -create $(for arch in $archs; do printf 'build/TVRemote-%s ' "$arch"; done) \
-    -output "$app/Contents/MacOS/TVRemote"
+lipo -create $(for arch in $archs; do printf 'build/HAClicker-%s ' "$arch"; done) \
+    -output "$app/Contents/MacOS/HAClicker"
 cp Resources/Info.plist "$app/Contents/"
 # Shaders (the glass light) go into the default library SwiftUI's ShaderLibrary reads.
 # Needs Xcode and its Metal Toolchain: xcodebuild -downloadComponent MetalToolchain
@@ -37,6 +37,6 @@ mkdir -p "$app/Contents/Resources"
 # Made by tools/make-icon.swift.
 cp Resources/AppIcon.icns "$app/Contents/Resources/"
 xcrun -sdk macosx metal -O -std=metal3.1 -mmacosx-version-min=26.0 \
-    Sources/TVRemote/*.metal -o "$app/Contents/Resources/default.metallib"
+    Sources/HAClicker/*.metal -o "$app/Contents/Resources/default.metallib"
 codesign --force --sign - "$app"
 echo "Built $app"

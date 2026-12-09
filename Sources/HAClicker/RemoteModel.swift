@@ -5,13 +5,15 @@ import SwiftUI
 
 struct TV: Codable, Equatable, Identifiable {
     var id = UUID()
-    var name = "TV"
-    var remoteEntity = "remote.google_tv"
-    var playerEntity = "media_player.google_tv"
+    // Empty until the user fills them in: Settings shows an example, and Test Connection
+    // lists the entities the server has. The name is required; the subtitle isn't.
+    var name = ""
+    var remoteEntity = ""
+    var playerEntity = ""
     /// Optional so that TVs saved before it existed still load.
     var subtitle: String?
 
-    var displaySubtitle: String { subtitle ?? "Google TV" }
+    var displaySubtitle: String { subtitle ?? "" }
 }
 
 /// One Home Assistant server and token, shared by any number of TVs.
@@ -383,7 +385,7 @@ final class RemoteModel: ObservableObject {
         }
         let status = SMAppService.mainApp.status
         if status == .requiresApproval {
-            error = "Allow TV Remote in System Settings > General > Login Items."
+            error = "Allow HA-Clicker in System Settings > General > Login Items."
         }
         launchAtLogin = status == .enabled
     }
@@ -400,12 +402,12 @@ final class RemoteModel: ObservableObject {
             return
         }
         if let tv = new.invalidTV {
-            error = "\(tv.name.isEmpty ? "A TV" : tv.name) needs a name, a remote. entity and a media_player. entity."
+            error = "\(tv.name.isEmpty ? "A device" : tv.name) needs a name, a remote. entity and a media_player. entity."
             return
         }
         // The token first: if the Keychain refuses it, nothing changes and Settings stays open.
         guard Keychain.save(new.token) else {
-            error = "TV Remote couldn’t save the token to the Keychain. Try Save again."
+            error = "HA-Clicker couldn’t save the token to the Keychain. Try Save again."
             return
         }
         settings = new

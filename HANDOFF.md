@@ -1,15 +1,17 @@
-# Handoff: TV Remote
+# Handoff: HA-Clicker
 
 Read [EXPLANATION.md](EXPLANATION.md) for what the app does.
 
 ## State
-- Menu bar app. Version 1.0.0, bundle ID `local.tvremote` (kept: changing it would lose
-  everyone's saved settings, Keychain token and login item). Two styles (Settings › Remote ›
+- Menu bar app. Version 1.0.0, bundle ID `io.github.quesadillazilla.haclicker`. Renamed from "TV Remote" (`local.tvremote`) before
+  1.0 so nobody loses settings to a later change: a new bundle ID means new prefs, a new
+  Keychain item and a new login item. Two styles (Settings › Remote ›
   Style): **Glass panel** (the default since 1.0, the user's call: one panel of real Liquid
   Glass in a borderless window, `FloatingPanel.swift`, its glass 12.5 pt below the menu
   bar, level with the top of Control Center's modules) and **Popover** (the system `NSPopover`,
   anchored so its arrow's tip sits 3 pt below the menu bar, matched by eye to the user's other menu bar app).
-- `/Applications/TV Remote.app` was installed from the popover-only build.
+- The user installs `/Applications/HA-Clicker.app` themselves; the old `TV Remote.app` should be
+  deleted after the rename.
 - Work after `a341a54` (tag `before-redesign`) is committed on `main`.
 - `backups/` (gitignored) holds earlier app builds and the previous handoff.
 - 1.0 ships one look, **Glyphs** (the user's call): the Regular and Clear glass options,
@@ -20,12 +22,12 @@ Read [EXPLANATION.md](EXPLANATION.md) for what the app does.
   General as "Settings appearance", since the remote is always dark like Control Center.
 - Distribution is open source on GitHub: `./release.sh` (refuses uncommitted changes,
   checks both architectures and the signature) builds a universal app,
-  `dist/TV-Remote-<version>.dmg` and `dist/notes-<version>.md` (that version's CHANGELOG
+  `dist/HA-Clicker-<version>.dmg` and `dist/notes-<version>.md` (that version's CHANGELOG
   section); README explains Gatekeeper's Open Anyway (ad-hoc signed,
   not notarized). Licensed GPL-3.0 (`LICENSE`). There's no git remote yet.
 
 ## Build and install
-`./build.sh` makes `build/TV Remote.app` with `swiftc`, and compiles `*.metal` into
+`./build.sh` makes `build/HA-Clicker.app` with `swiftc`, and compiles `*.metal` into
 `Contents/Resources/default.metallib`, and copies `Resources/AppIcon.icns` (drawn by
 `swift tools/make-icon.swift Resources/AppIcon.icns`, which also writes the README's PNG).
 `ARCHS="arm64 x86_64" ./build.sh` builds universal. It needs Xcode (license accepted) and its Metal
@@ -34,13 +36,13 @@ It hides a stale `module.modulemap` with a VFS overlay; SwiftPM does not work he
 
 The user installs it themselves:
 
-    pkill -x TVRemote
-    ditto "build/TV Remote.app" "/Applications/TV Remote.app"
-    open "/Applications/TV Remote.app"
+    pkill -x HAClicker
+    ditto "build/HA-Clicker.app" "/Applications/HA-Clicker.app"
+    open "/Applications/HA-Clicker.app"
 
 A rebuild can trigger a Keychain prompt, which only the user should answer.
 
-## Code (Sources/TVRemote)
+## Code (Sources/HAClicker)
 | File | Contents |
 |---|---|
 | `App.swift` | Status item, popover or glass panel, a persistent remote in each, Settings popover, screenshot and bench modes |
@@ -49,7 +51,7 @@ A rebuild can trigger a Keychain prompt, which only the user should answer.
 | `Views.swift` | `RootView`, `PanelChrome` (scale and theme), `RemoteView`, typing expander, key monitor |
 | `Controls.swift` | `HoldButton` (repeat, long press), `GlassResponse` and `PressHighlight` |
 | `KeyboardSheet.swift` | Typing area, `TextMirror` live typing, dictation |
-| `SettingsView.swift` | Grouped form: Remote (look, live), TVs, Home Assistant (saved), General; Done or Cancel/Save |
+| `SettingsView.swift` | Grouped form: Remote (look, live), Devices, Home Assistant (saved), General; Done or Cancel/Save |
 | `Theme.swift` | `AppearanceChoice`, `WindowStyle`, `GlassTint`, `Theme`, `ControlSurface` |
 | `EdgeSheen.swift`, `EdgeSheen.metal` | The faint fixed sheen on each filled control (always on), and `GlassRim` |
 | `GlassRim.metal` | The rim of the clear glass panel |
@@ -79,7 +81,7 @@ A rebuild can trigger a Keychain prompt, which only the user should answer.
 - Closing the remote (click away, hotkey, losing focus) also closes Settings, like Cancel,
   so opening always starts on the remote (`didClose()`; the user asked for this).
 - `popoverDidShow` re-applies the glass style and the background layer on every opening.
-- Settings order once connected: Remote, TVs, Keyboard Shortcuts, Home Assistant, Test
+- Settings order once connected: Remote, Devices, Keyboard Shortcuts, Home Assistant, Test
   Connection, General. The whole "Remote Controls" row opens its list, not just the chevron.
 - Resizing the open popover (Size, the typing area) resets its glass to the regular style
   at every step: `NSPopoverFrame _setAnchorPoint:reshape:` sets the glass's private
@@ -237,9 +239,9 @@ A rebuild can trigger a Keychain prompt, which only the user should answer.
 The testing launch arguments exist only in debug builds: `DEBUG=1 ./build.sh`. The plain
 build (what gets installed) and `release.sh` leave them out. Swift 6 language mode.
 
-    "build/TV Remote.app/Contents/MacOS/TVRemote" --preview --open [--show typing|settings] [-appearance light|dark] [-glassLevel off|low|medium|high|custom] [-size small|medium|large] [-transparency 0.1...0.9] [-blur 0...1] [-windowStyle popover|floating]
+    "build/HA-Clicker.app/Contents/MacOS/HAClicker" --preview --open [--show typing|settings] [-appearance light|dark] [-glassLevel off|low|medium|high|custom] [-size small|medium|large] [-transparency 0.1...0.9] [-blur 0...1] [-windowStyle popover|floating]
 
-    "build/TV Remote.app/Contents/MacOS/TVRemote" --preview --bench
+    "build/HA-Clicker.app/Contents/MacOS/HAClicker" --preview --bench
 
 - `--bench` opens and closes the remote six times (activating the app) and prints, for
   each, the main-thread time of the call and the display frames missed. The first open

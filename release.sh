@@ -1,6 +1,6 @@
 #!/bin/sh
-# Builds a universal (Apple silicon and Intel) "TV Remote.app" and packages it as
-# dist/TV-Remote-<version>.dmg for a GitHub release.
+# Builds a universal (Apple silicon and Intel) "HA-Clicker.app" and packages it as
+# dist/HA-Clicker-<version>.dmg for a GitHub release.
 set -eu
 cd "$(dirname "$0")"
 
@@ -12,8 +12,8 @@ fi
 
 # No DEBUG: the testing launch arguments are left out.
 DEBUG= ARCHS="arm64 x86_64" ./build.sh
-app="build/TV Remote.app"
-archs=$(lipo -archs "$app/Contents/MacOS/TVRemote")
+app="build/HA-Clicker.app"
+archs=$(lipo -archs "$app/Contents/MacOS/HAClicker")
 case "$archs" in
     *arm64*x86_64*|*x86_64*arm64*) ;;
     *) echo "Expected arm64 and x86_64, got: $archs" >&2; exit 1 ;;
@@ -30,15 +30,15 @@ if [ ! -s "$notes" ]; then
     exit 1
 fi
 
-dmg="dist/TV-Remote-$version.dmg"
+dmg="dist/HA-Clicker-$version.dmg"
 stage="build/dmg"
 rm -rf "$stage" "$dmg"
 mkdir -p "$stage"
-ditto "$app" "$stage/TV Remote.app"
+ditto "$app" "$stage/HA-Clicker.app"
 ln -s /Applications "$stage/Applications"
-hdiutil create -quiet -volname "TV Remote" -srcfolder "$stage" -ov -format UDZO "$dmg"
+hdiutil create -quiet -volname "HA-Clicker" -srcfolder "$stage" -ov -format UDZO "$dmg"
 rm -rf "$stage"
 echo "Built $dmg ($archs)"
 shasum -a 256 "$dmg"
 echo "Publish it with:"
-echo "  gh release create v$version \"$dmg\" --title \"TV Remote $version\" --notes-file \"$notes\""
+echo "  gh release create v$version \"$dmg\" --title \"HA-Clicker $version\" --notes-file \"$notes\""
