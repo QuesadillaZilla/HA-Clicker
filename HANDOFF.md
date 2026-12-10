@@ -219,8 +219,9 @@ A rebuild can trigger a Keychain prompt, which only the user should answer.
 - Errors say what happened and what to do (`HomeAssistant.explain` for network errors, the
   HTTP statuses in `send`). A failed press can be resent from the banner's Retry
   (`model.retryKey`, cleared by any change to `error`); the banner then stays 8 s, not 4.
-- Network: plain HTTP only where `Settings.isPrivate` allows it, backed by ATS
-  (`NSAllowsLocalNetworking` plus a `ts.net` exception; IP addresses are outside ATS).
+- Network: plain HTTP only where `Settings.isPrivate` allows it. ATS is off
+  (`NSAllowsArbitraryLoads`): `NSAllowsLocalNetworking` blocked Tailscale's 100.x
+  addresses with error -1022 ("Can't reach Home Assistant"), and ATS can't name an IP range.
   `HomeAssistant` uses its own session that never follows redirects, so the token goes
   only to the address in Settings, which `Settings.server` cuts to scheme, host and port.
   Settings warns that http:// sends the token unencrypted.

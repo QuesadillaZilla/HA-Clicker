@@ -498,6 +498,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             NSApp.activate(ignoringOtherApps: true)
             window?.makeKey()
         }
+        // AppKit focuses the first text field, the device's name, with all of it selected:
+        // a stray Delete would erase it. Settings opens with nothing focused instead, now
+        // and after SwiftUI's own first pass, which can focus it again.
+        window?.makeFirstResponder(nil)
+        DispatchQueue.main.async { [weak window] in
+            if let window, let editor = window.firstResponder as? NSTextView, editor.isFieldEditor {
+                window.makeFirstResponder(nil)
+            }
+        }
     }
 
     /// `keep` holds on to Settings as it is, to show it again beside the other style.

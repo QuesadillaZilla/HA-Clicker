@@ -20,17 +20,12 @@
     <string>HA-Clicker connects to Home Assistant on your network.</string>
     <key>NSAppTransportSecurity</key>
     <dict>
-        <!-- Plain HTTP only where Settings.isPrivate allows it: local names and .local (here),
-             IP addresses (never covered by ATS) and Tailscale's ts.net names. -->
-        <key>NSAllowsLocalNetworking</key><true/>
-        <key>NSExceptionDomains</key>
-        <dict>
-            <key>ts.net</key>
-            <dict>
-                <key>NSIncludesSubdomains</key><true/>
-                <key>NSExceptionAllowsInsecureHTTPLoads</key><true/>
-            </dict>
-        </dict>
+        <!-- Settings.isPrivate decides which hosts may use plain HTTP: local names, private
+             LAN addresses and Tailscale. ATS can't express that: NSAllowsLocalNetworking
+             blocks Tailscale's 100.64.0.0/10 addresses (error -1022), and an exception
+             domain can't name an IP range. Leave NSAllowsLocalNetworking out: with it,
+             NSAllowsArbitraryLoads is ignored. -->
+        <key>NSAllowsArbitraryLoads</key><true/>
     </dict>
 </dict>
 </plist>
