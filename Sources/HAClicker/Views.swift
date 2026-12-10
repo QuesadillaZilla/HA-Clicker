@@ -654,8 +654,11 @@ struct RemoteView: View {
     /// Returns true if the event was used.
     private func handle(_ event: NSEvent) -> Bool {
         // Settings sits beside the remote: keys typed there are its own and never reach
-        // the TV. The remote still works while it is open.
-        let inSettings = model.settingsWindow.map { event.window === $0 } ?? false
+        // the TV. The remote still works while it is open. A Settings field can be edited
+        // while the remote's window stays key, so its keys arrive there: the field being
+        // edited decides, not only the window.
+        let editing = ((event.window?.firstResponder as? NSTextView)?.delegate as? NSView)?.window
+        let inSettings = model.settingsWindow.map { event.window === $0 || editing === $0 } ?? false
         guard let window = event.window, inSettings || model.isRemoteWindow?(window) == true else { return false }
         let plain = event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift])
         // Esc closes the nearest thing: the typing area, then Settings (like Cancel),
