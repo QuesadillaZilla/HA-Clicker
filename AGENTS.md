@@ -18,9 +18,10 @@ through Home Assistant's REST API to the Android TV Remote integration. It's a S
 AppKit app with no dependencies, targeting macOS 26 (Liquid Glass), Swift 6 language mode.
 
 - Bundle ID `io.github.quesadillazilla.haclicker`, version 1.0.0 (not yet released).
-- Open source, GPL-3.0. The owner's GitHub login is QuesadillaZilla. There's **no git
-  remote yet**, so nothing has been pushed; the docs assume the repository will be
-  `github.com/QuesadillaZilla/HA-Clicker`.
+- Open source, GPL-3.0. The repository is `github.com/QuesadillaZilla/HA-Clicker`
+  (`origin`, private for now). Commits are authored as QuesadillaZilla with GitHub's
+  noreply address (set in this repo's git config); the owner's real name must not
+  appear anywhere in the project, its history or its images.
 - Everything in `Sources/HAClicker/` is one module; HANDOFF.md has a file-by-file table.
 
 How it talks to Home Assistant (`RemoteModel.swift`, `HomeAssistant.swift`):
@@ -104,8 +105,7 @@ These are standing rules from the owner. Follow them unless they say otherwise.
 
 ## Where things stand (December 2026)
 
-Committed on `main` up to `3d2c7b3` (the app icon). **Uncommitted, all working and
-installed by the owner:**
+Everything below is committed and pushed to `origin/main`, and installed by the owner:
 
 - **App drawer** (`AppDrawer.swift`, `AppIcons.swift`, `TVApp` in `RemoteModel.swift`): a
   fourth button after Volume + (or **A**) opens a grid of the device's apps. Each app
@@ -152,19 +152,18 @@ Results on the owner's TV (Chromecast-class Google TV):
 
 ## What's next (owner's open questions)
 
-1. **Commit** the uncommitted work above when the owner asks.
-2. **ADB route** for apps no link can open cleanly (Jellyfin, Hulu). Proposed, not yet
+1. **ADB route** for apps no link can open cleanly (Jellyfin, Hulu). Proposed, not yet
    approved: an optional per-device "ADB player" field (the media player entity from
    Home Assistant's Android Debug Bridge integration); when set, the drawer opens apps with
    `media_player.select_source` and the app's App ID, falling back to the link otherwise.
    The owner needs to turn on debugging on the TV and add the integration first; trade-offs
    (network ADB security, some TVs dropping debugging after updates) were explained.
-3. **Faster arrow repeat**, proposed and put off ("Not now"): speed up the repeat while an
+2. **Faster arrow repeat**, proposed and put off ("Not now"): speed up the repeat while an
    arrow is held by batching presses with `remote.send_command`'s `num_repeats` and a
    short `delay_secs`, as `.deleteMany` already does. Long presses can't do this: Home Assistant only holds for a fixed
    time, which overshoots.
-4. **Publishing**: create the GitHub repository, push, turn on Pages for `docs/`, run
+3. **Publishing**: make the repository public, turn on Pages for `docs/`, run
    `./release.sh` and upload the DMG. `dist/` still holds an old `TV-Remote-1.0.0.dmg`
    from before the rename; delete it before releasing.
-5. HANDOFF.md's "Not yet verified" list: several 1.0 features were never seen on a real
+4. HANDOFF.md's "Not yet verified" list: several 1.0 features were never seen on a real
    screen (first-run welcome, Test Connection against a real server, About).
