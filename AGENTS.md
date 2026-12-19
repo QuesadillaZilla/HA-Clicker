@@ -17,7 +17,7 @@ HA-Clicker is a macOS menu bar remote for Google TV and Android TV. It sends com
 through Home Assistant's REST API to the Android TV Remote integration. It's a SwiftUI +
 AppKit app with no dependencies, targeting macOS 26 (Liquid Glass), Swift 6 language mode.
 
-- Bundle ID `io.github.quesadillazilla.haclicker`, version 1.0.0 (not yet released).
+- Bundle ID `io.github.quesadillazilla.haclicker`, version 1.0.0 (released).
 - Open source, GPL-3.0. The repository is `github.com/QuesadillaZilla/HA-Clicker`
   (`origin`, public). Commits are authored as QuesadillaZilla with GitHub's
   noreply address (set in this repo's git config); the owner's real name must not
@@ -162,8 +162,10 @@ Results on the owner's TV (Chromecast-class Google TV):
    arrow is held by batching presses with `remote.send_command`'s `num_repeats` and a
    short `delay_secs`, as `.deleteMany` already does. Long presses can't do this: Home Assistant only holds for a fixed
    time, which overshoots.
-3. **Publishing**: the page is live at https://quesadillazilla.github.io/HA-Clicker/ (Pages from `main` `/docs`). Still to do: run
-   `./release.sh` and upload the DMG. `dist/` still holds an old `TV-Remote-1.0.0.dmg`
-   from before the rename; delete it before releasing.
+3. **Published** (December 2026): the page is live at
+   https://quesadillazilla.github.io/HA-Clicker/ (Pages from `main` `/docs`), and release
+   `v1.0.0` carries `HA-Clicker-1.0.0.dmg`. For the next release: bump the version in
+   `Resources/Info.plist`, add its CHANGELOG section, commit, run `./release.sh`, then
+   `gh release create` as it prints. The app isn't notarized (no paid Apple account).
 4. HANDOFF.md's "Not yet verified" list: several 1.0 features were never seen on a real
    screen (first-run welcome, Test Connection against a real server, About).
