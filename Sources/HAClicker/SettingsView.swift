@@ -28,6 +28,7 @@ struct SettingsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            ScrollViewReader { proxy in
             Form {
                 // Setting up comes first until the app can reach Home Assistant; after
                 // that, the look is what changes most.
@@ -36,10 +37,12 @@ struct SettingsView: View {
                     connection
                     tvs
                     test
+                    apps
                     remote
                 } else {
                     remote
                     tvs
+                    apps
                     shortcuts
                     connection
                     test
@@ -56,6 +59,17 @@ struct SettingsView: View {
             .formStyle(.grouped)
             // The popover's glass shows through, as in Control Center.
             .scrollContentBackground(.hidden)
+            #if DEBUG
+            // --show settings --scroll connection|devices|apps|remote|shortcuts: for
+            // screenshots of that section.
+            .onAppear {
+                let args = CommandLine.arguments
+                if let i = args.firstIndex(of: "--scroll"), i + 1 < args.count {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { proxy.scrollTo(args[i + 1], anchor: .top) }
+                }
+            }
+            #endif
+            }
 
             Divider()
             footer
@@ -97,7 +111,7 @@ struct SettingsView: View {
                 }
             }
         } header: {
-            Text("Home Assistant")
+            Text("Home Assistant").id("connection")
         } footer: {
             note("In Home Assistant, open your profile › Security › Long-lived access tokens › Create token. "
                  + "Plain http:// works only for local and Tailscale addresses.")
@@ -135,10 +149,111 @@ struct SettingsView: View {
                       prompt: Text("media_player.living_room_tv"))
                 .autocorrectionDisabled()
         } header: {
-            Text("Devices")
+            Text("Devices").id("devices")
         } footer: {
             note("Entity IDs from the Android TV Remote integration. All devices share one Home Assistant server.")
         }
+    }
+
+    /// The current device's app drawer. Edits wait for Save, like the device's other fields.
+    private var apps: some View {
+        Section {
+            ForEach(draftApps) { $app in
+                HStack(spacing: 10) {
+                    // Labelled, so the name the drawer shows isn't mistaken for the link.
+                    Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                        GridRow {
+                            fieldLabel("Name")
+                            TextField("Name", text: $app.name, prompt: Text("Shown in the drawer"))
+                                .labelsHidden()
+                        }
+                        GridRow {
+                            fieldLabel("Link")
+                            TextField("Link", text: $app.link, prompt: Text("Such as https://www.youtube.com"))
+                                .labelsHidden()
+                        }
+                        GridRow {
+                            fieldLabel("App ID")
+                            TextField("App ID", text: Binding(get: { app.package ?? "" }, set: { app.package = $0 }),
+                                      prompt: Text("For its icon"))
+                                .labelsHidden()
+                        }
+                    }
+                    // The drawer's order: up is earlier, toward the top-left tile.
+                    VStack(spacing: 4) {
+                        Button { moveApp(app.id, by: -1) } label: { Image(systemName: "chevron.up") }
+                            .disabled(draftApps.wrappedValue.first?.id == app.id)
+                            .help("Move \(app.title.isEmpty ? "this app" : app.title) earlier")
+                            .accessibilityLabel("Move \(app.title.isEmpty ? "this app" : app.title) up")
+                        Button { moveApp(app.id, by: 1) } label: { Image(systemName: "chevron.down") }
+                            .disabled(draftApps.wrappedValue.last?.id == app.id)
+                            .help("Move \(app.title.isEmpty ? "this app" : app.title) later")
+                            .accessibilityLabel("Move \(app.title.isEmpty ? "this app" : app.title) down")
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    Button { draftApps.wrappedValue.removeAll { $0.id == app.id } } label: {
+                        Image(systemName: "minus.circle.fill")
+                    }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.secondary)
+                    .help("Remove \(app.title.isEmpty ? "this app" : app.title)")
+                    .accessibilityLabel("Remove \(app.title.isEmpty ? "this app" : app.title)")
+                }
+                .autocorrectionDisabled()
+            }
+            HStack {
+                // The built-in apps not in the list yet (a saved list never gets new ones by
+                // itself), then a blank row for any other app.
+                Menu("Add App") {
+                    ForEach(missingApps) { app in
+                        Button(app.name) { draftApps.wrappedValue.append(TVApp(name: app.name, link: app.link, package: app.package)) }
+                    }
+                    if !missingApps.isEmpty { Divider() }
+                    Button("Other App") { draftApps.wrappedValue.append(TVApp()) }
+                }
+                .fixedSize()
+                Spacer()
+                Button("Restore Defaults") {
+                    if draft.tvs.indices.contains(index) { draft.tvs[index].apps = nil }
+                }
+                .disabled(!draft.tvs.indices.contains(index) || draft.tvs[index].apps == nil)
+            }
+        } header: {
+            Text("Apps").id("apps")
+        } footer: {
+            note("The remote’s app drawer opens these on the TV. Give each a link the app opens, such as "
+                 + "netflix:// or https://www.youtube.com: opening by Android app ID (com.netflix.ninja) no longer "
+                 + "works for many apps. The app ID shows its icon, from the app’s Google Play listing. "
+                 + "The arrows set the drawer’s order.")
+        }
+    }
+
+    private func fieldLabel(_ text: String) -> some View {
+        Text(text)
+            .foregroundStyle(.secondary)
+            .gridColumnAlignment(.trailing)
+    }
+
+    private func moveApp(_ id: UUID, by offset: Int) {
+        var list = draftApps.wrappedValue
+        guard let i = list.firstIndex(where: { $0.id == id }), list.indices.contains(i + offset) else { return }
+        list.swapAt(i, i + offset)
+        withAnimation(.smooth(duration: 0.2)) { draftApps.wrappedValue = list }
+    }
+
+    /// Built-in apps whose name or app ID isn't in the current list.
+    private var missingApps: [TVApp] {
+        let list = draftApps.wrappedValue
+        return TVApp.defaults.filter { app in
+            !list.contains { $0.name.caseInsensitiveCompare(app.name) == .orderedSame || ($0.iconPackage != nil && $0.iconPackage == app.iconPackage) }
+        }
+    }
+
+    private var draftApps: Binding<[TVApp]> {
+        Binding(get: { draft.tvs.indices.contains(index) ? draft.tvs[index].appList : [] },
+                set: { if draft.tvs.indices.contains(index) { draft.tvs[index].apps = $0 } })
     }
 
     private var remote: some View {
@@ -182,7 +297,7 @@ struct SettingsView: View {
                 Button("Restore Defaults", action: model.restoreDefaults)
             }
         } header: {
-            Text("Remote")
+            Text("Remote").id("remote")
         } footer: {
             note("Glass panel hangs the remote from the menu bar, like Control Center. "
                  + "With the remote open, ⌘+ and ⌘− change its size, ⌘[ and ⌘] its glass.")
@@ -286,7 +401,7 @@ struct SettingsView: View {
                 .buttonStyle(.plain)
             }
         } header: {
-            Text("Keyboard Shortcuts")
+            Text("Keyboard Shortcuts").id("shortcuts")
         } footer: {
             note("Click a shortcut, then press the new keys; Esc cancels. Open remote works in any app and "
                  + "needs ⌃, ⌥ or ⌘. The others work while the remote is open; while typing, only those with "

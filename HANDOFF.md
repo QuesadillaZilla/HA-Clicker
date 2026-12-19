@@ -1,6 +1,7 @@
 # Handoff: HA-Clicker
 
-Read [EXPLANATION.md](EXPLANATION.md) for what the app does.
+Read [AGENTS.md](AGENTS.md) first (the short version: rules, state, next steps), and
+[EXPLANATION.md](EXPLANATION.md) for what the app does.
 
 ## State
 - Menu bar app. Version 1.0.0, bundle ID `io.github.quesadillazilla.haclicker`. Renamed from "TV Remote" (`local.tvremote`) before
@@ -51,7 +52,9 @@ A rebuild can trigger a Keychain prompt, which only the user should answer.
 | `Views.swift` | `RootView`, `PanelChrome` (scale and theme), `RemoteView`, typing expander, key monitor |
 | `Controls.swift` | `HoldButton` (repeat, long press), `GlassResponse` and `PressHighlight` |
 | `KeyboardSheet.swift` | Typing area, `TextMirror` live typing, dictation |
-| `SettingsView.swift` | Grouped form: Remote (look, live), Devices, Home Assistant (saved), General; Done or Cancel/Save |
+| `AppDrawer.swift` | App drawer: the device's apps (`TV.appList`, `TVApp`), opened with `remote.turn_on` and `activity` (a deep link: the integration wraps a bare package name in `market://launch?id=`, which Google broke for many apps) |
+| `AppIcons.swift` | App icons from each package's Google Play listing (its `og:image`), cached in `~/Library/Caches/<bundle id>/AppIcons` |
+| `SettingsView.swift` | Grouped form: Remote (look, live), Devices, Apps, Home Assistant (saved), General; Done or Cancel/Save |
 | `Theme.swift` | `AppearanceChoice`, `WindowStyle`, `GlassTint`, `Theme`, `ControlSurface` |
 | `EdgeSheen.swift`, `EdgeSheen.metal` | The faint fixed sheen on each filled control (always on), and `GlassRim` |
 | `GlassRim.metal` | The rim of the clear glass panel |
@@ -240,7 +243,7 @@ A rebuild can trigger a Keychain prompt, which only the user should answer.
 The testing launch arguments exist only in debug builds: `DEBUG=1 ./build.sh`. The plain
 build (what gets installed) and `release.sh` leave them out. Swift 6 language mode.
 
-    "build/HA-Clicker.app/Contents/MacOS/HAClicker" --preview --open [--show typing|settings] [-appearance light|dark] [-glassLevel off|low|medium|high|custom] [-size small|medium|large] [-transparency 0.1...0.9] [-blur 0...1] [-windowStyle popover|floating]
+    "build/HA-Clicker.app/Contents/MacOS/HAClicker" --preview --open [--activate] [--show typing|apps|settings] [--scroll remote|devices|apps|shortcuts|connection] [-appearance light|dark] [-glassLevel off|low|medium|high|custom] [-size small|medium|large] [-transparency 0.1...0.9] [-blur 0...1] [-windowStyle popover|floating]
 
     "build/HA-Clicker.app/Contents/MacOS/HAClicker" --preview --bench
 
@@ -251,10 +254,17 @@ build (what gets installed) and `release.sh` leave them out. Swift 6 language mo
   shell (no Accessibility permission), so hover and clicks need a real mouse.
 - `--preview` skips the Keychain and network and doesn't take focus. It still reads
   saved preferences, so screenshots of Settings show the server address. Don't Save.
+  `tools/docs-shots.sh` passes made-up settings as launch arguments instead, for the
+  images in `docs/`.
 - Stop only the PID you started (`kill $!`), never by name.
 - Capture only the app's window (`screencapture -x -o -l<window id>`).
 
 ## Not yet verified
+- App drawer links: [AGENTS.md](AGENTS.md) has the table of which links open which app on
+  the user's TV, and how to read an app's manifest for its link. Untested: Disney+, Plex,
+  Apple TV. The typing area and drawer share the space below the bottom row: opening one
+  closes the other (`RemoteModel.typing` and `showingApps`). No logos ship with the app; a
+  link or a package without a listing keeps its monogram.
 - The 1.0 additions, never seen on screen (screen capture was refused in that session):
   the welcome, Test Connection against a real server, the Keyboard Shortcuts section and
   recorder, About. Shortcut prefs live in `keys` (changed actions only) and `openShortcut`.

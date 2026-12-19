@@ -12,8 +12,56 @@ struct TV: Codable, Equatable, Identifiable {
     var playerEntity = ""
     /// Optional so that TVs saved before it existed still load.
     var subtitle: String?
+    /// The app drawer's apps. Nil until edited: the common streaming apps.
+    var apps: [TVApp]?
 
     var displaySubtitle: String { subtitle ?? "" }
+    var appList: [TVApp] { apps ?? TVApp.defaults }
+}
+
+/// An app the drawer can open. `link` is what the TV is asked to open, through the
+/// Android TV Remote integration's `remote.turn_on`: a deep link such as
+/// https://www.youtube.com, or an Android package name. Home Assistant's docs say
+/// launching by package name stopped working for many apps after a Google Play change,
+/// so the defaults use deep links where one is known.
+struct TVApp: Codable, Equatable, Identifiable {
+    var id = UUID()
+    var name = ""
+    var link = ""
+    /// The Android package name, for the app's icon. Optional so that apps saved before it
+    /// existed still load.
+    var package: String?
+
+    var title: String { name.isEmpty ? link : name }
+    /// The package whose Google Play icon the drawer shows.
+    var iconPackage: String? {
+        if let package, !package.isEmpty { return package }
+        return AppIcons.isPackage(link) ? link : nil
+    }
+
+    // Deep links for YouTube, Netflix, Prime Video, Disney+ and Plex are the ones Home
+    // Assistant's Android TV Remote docs give. Dropout's and Wholphin's are the schemes
+    // their manifests register for their main activity (an https link to dropout.tv
+    // opened a browser instead: the TV opens a link with whichever app views it). An
+    // intent: link does nothing. Jellyfin registers no link at all, so it is opened by
+    // app ID, which Home Assistant says works for some apps only.
+    static let defaults = [
+        TVApp(name: "YouTube", link: "https://www.youtube.com", package: "com.google.android.youtube.tv"),
+        TVApp(name: "Jellyfin", link: "org.jellyfin.androidtv"),
+        // A Jellyfin client for Android TV.
+        TVApp(name: "Wholphin", link: "wholphin://", package: "com.github.damontecres.wholphin"),
+        TVApp(name: "Dropout", link: "vhxdropout://", package: "com.collegehumor.chdropout"),
+        TVApp(name: "Netflix", link: "netflix://", package: "com.netflix.ninja"),
+        TVApp(name: "Apple TV", link: "https://tv.apple.com", package: "com.apple.atve.androidtv.appletv"),
+        TVApp(name: "Prime Video", link: "https://app.primevideo.com", package: "com.amazon.amazonvideo.livingroom"),
+        TVApp(name: "Disney+", link: "https://www.disneyplus.com", package: "com.disney.disneyplus"),
+        // Hulu for Android TV (3.10.33) takes hulu://video/… on its main activity. It also
+        // takes https://www.hulu.com/…, but not as a verified link, so a browser could
+        // answer that one instead.
+        TVApp(name: "Hulu", link: "hulu://video/", package: "com.hulu.livingroomplus"),
+        TVApp(name: "Plex", link: "plex://", package: "com.plexapp.android"),
+        TVApp(name: "Spotify", link: "spotify://", package: "com.spotify.tv.android"),
+    ]
 }
 
 /// One Home Assistant server and token, shared by any number of TVs.
@@ -74,7 +122,10 @@ struct Settings: Equatable {
         s.token = t(token)
         s.tvs = tvs.map {
             TV(id: $0.id, name: t($0.name), remoteEntity: t($0.remoteEntity), playerEntity: t($0.playerEntity),
-               subtitle: $0.subtitle.map(t))
+               subtitle: $0.subtitle.map(t),
+               // An app with no package name or link can't open anything.
+               apps: $0.apps?.map { TVApp(id: $0.id, name: t($0.name), link: t($0.link), package: $0.package.map(t)) }
+                   .filter { !$0.link.isEmpty })
         }
         return s
     }
@@ -113,6 +164,8 @@ enum RemoteKey: Hashable {
     case delete, enter
     case text(String)
     case deleteMany(Int)
+    /// Opens an app: its package name or link.
+    case launch(String)
 
     /// Arrows and volume act as the button goes down, as do keys with no long press.
     var firesOnPress: Bool { hold != .longPress }
@@ -123,7 +176,7 @@ enum RemoteKey: Hashable {
         switch self {
         case .up, .down, .left, .right, .volumeUp, .volumeDown, .delete: return .repeats
         case .select, .back, .home, .playPause: return .longPress
-        case .power, .mute, .enter, .text, .deleteMany: return .none
+        case .power, .mute, .enter, .text, .deleteMany, .launch: return .none
         }
     }
 }
@@ -165,9 +218,15 @@ final class RemoteModel: ObservableObject {
 
     var addingTV = false
 
-    /// True while the typing area is expanded below the remote.
+    /// True while the typing area is expanded below the remote. It shares the space
+    /// with the app drawer: opening one closes the other.
     @Published var typing = false {
         willSet { if typing && !newValue { endTextEditing() } }
+        didSet { if typing && showingApps { showingApps = false } }
+    }
+    /// True while the app drawer is expanded below the remote.
+    @Published var showingApps = false {
+        didSet { if showingApps && typing { typing = false } }
     }
 
     /// Takes focus out of the typing field while it is still in its window. Left to
@@ -489,6 +548,8 @@ final class RemoteModel: ObservableObject {
 
         switch key {
         case .text(let string): try await command("text:\(string)")
+        case .launch(let app):
+            try await client.call("remote", "turn_on", ["entity_id": remote, "activity": app])
         case .delete: try await command("DEL")
         case .deleteMany(let count):
             try await client.call("remote", "send_command", [

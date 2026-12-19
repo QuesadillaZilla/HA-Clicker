@@ -105,7 +105,7 @@ struct Shortcut: Codable, Hashable {
 
 /// What a shortcut can do while the remote is open.
 enum RemoteAction: String, CaseIterable, Identifiable, Codable {
-    case up, down, left, right, select, back, home, playPause, mute, volumeUp, volumeDown, power, typing
+    case up, down, left, right, select, back, home, playPause, mute, volumeUp, volumeDown, power, typing, apps
 
     var id: String { rawValue }
 
@@ -124,10 +124,11 @@ enum RemoteAction: String, CaseIterable, Identifiable, Codable {
         case .volumeDown: return "Volume down"
         case .power: return "Power"
         case .typing: return "Typing area"
+        case .apps: return "App drawer"
         }
     }
 
-    /// Nil for the typing area, which is the remote's own.
+    /// Nil for the typing area and the app drawer, which are the remote's own.
     var key: RemoteKey? {
         switch self {
         case .up: return .up
@@ -142,7 +143,7 @@ enum RemoteAction: String, CaseIterable, Identifiable, Codable {
         case .volumeUp: return .volumeUp
         case .volumeDown: return .volumeDown
         case .power: return .power
-        case .typing: return nil
+        case .typing, .apps: return nil
         }
     }
 
@@ -161,6 +162,7 @@ enum RemoteAction: String, CaseIterable, Identifiable, Codable {
         case .volumeDown: return [Shortcut(kVK_DownArrow, "↓", .command), Shortcut(kVK_ANSI_Minus, "-")]
         case .power: return []
         case .typing: return [Shortcut(kVK_ANSI_K, "K", .command)]
+        case .apps: return [Shortcut(kVK_ANSI_A, "A")]
         }
     }
 }

@@ -5,6 +5,10 @@
 A menu bar remote for Google TV and Android TV on macOS, drawn in Liquid Glass like
 Control Center. It talks to your TV through Home Assistant.
 
+![The remote, the app drawer and the typing area](docs/images/hero.png)
+
+See the [full tour with screenshots](docs/index.md).
+
 ## What you need
 
 - A Mac with macOS 26 (Tahoe) or later.
@@ -51,20 +55,26 @@ share one Home Assistant server.
 ## Using it
 
 Hold an arrow or a volume key to repeat it. Hold OK, Back, Home or Play to send a long
-press. The keyboard key opens a text box that types live into the field selected on
-the TV.
+press; their keyboard shortcuts do the same, unless the shortcut uses ⌘. The keyboard key opens a text box that types live into the field selected on
+the TV. The grid key beside the volume keys opens the app drawer: click an app to open it
+on the TV. Each device has its own apps, which you can change in Settings › Apps. Give
+each app a link it opens, such as `netflix://` or `https://www.youtube.com`: Home
+Assistant can no longer open many apps by their Android app ID. Add the app ID (such as
+`com.netflix.ninja`) to show its icon, which comes from its Google Play listing, fetched
+once and kept on your Mac.
 
 | Key | Action |
 |---|---|
 | Arrows | Navigate |
 | Return | Select (Enter while typing) |
 | Delete | Back |
-| Esc | Close the typing area, then Settings, then the remote |
+| Esc | Close the typing area or app drawer, then Settings, then the remote |
 | Space | Play/Pause |
 | H | Home |
 | M | Mute |
 | ⌘↑ ⌘↓ or = - | Volume up / down |
 | ⌘K | Open or close the typing area |
+| A | Open or close the app drawer |
 
 These are the defaults. To change any of them, or the shortcut that opens the remote, go
 to Settings › Keyboard Shortcuts, click a shortcut and press the new keys. Power has no
@@ -99,13 +109,13 @@ says so, and you can paste the token again.
 
 For screenshots without touching your saved settings, build with `DEBUG=1 ./build.sh`
 (only debug builds have these launch arguments), then run
-`"build/HA-Clicker.app/Contents/MacOS/HAClicker" --preview --open [--show typing|settings]`
+`"build/HA-Clicker.app/Contents/MacOS/HAClicker" --preview --open [--show typing|apps|settings] [--scroll apps|devices|remote|shortcuts|connection]`
 (`--preview` uses a placeholder token, so don't press Save in that mode).
 
 ## Privacy
 
-HA-Clicker talks only to the Home Assistant server you enter. It has no analytics and
-sends nothing anywhere else.
+HA-Clicker talks to the Home Assistant server you enter, and fetches each drawer app's icon
+from its public Google Play page. It has no analytics and sends nothing anywhere else.
 
 ## License
 

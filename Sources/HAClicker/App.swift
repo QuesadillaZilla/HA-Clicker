@@ -146,12 +146,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if CommandLine.arguments.contains("--open") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
                 self?.open()
-                // --show typing|settings opens that state too, to check the popover resizes.
+                // --show typing|apps|settings opens that state too, to check the popover resizes.
                 let args = CommandLine.arguments
                 guard let i = args.firstIndex(of: "--show"), i + 1 < args.count else { return }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
                     guard let self else { return }
                     if args[i + 1] == "typing" { withAnimation { self.model.typing = true } }
+                    if args[i + 1] == "apps" { withAnimation { self.model.showingApps = true } }
                     if args[i + 1] == "settings" { self.model.showingSettings = true }
                 }
             }
@@ -547,6 +548,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         // Checked first: assigning a published value redraws the remote even if it
         // doesn't change.
         if model.typing { model.typing = false }
+        if model.showingApps { model.showingApps = false }
         // Closing (clicking away, the hotkey, the app losing focus) also closes Settings,
         // like Cancel: opening always starts on the remote.
         if model.showingSettings {

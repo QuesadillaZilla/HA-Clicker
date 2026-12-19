@@ -331,6 +331,11 @@ struct RemoteView: View {
     @State private var sent: String?
     @State private var keyMonitor: Any?
     @State private var litKey: RemoteKey?
+    /// A shortcut held down for a key that long-presses (Select, Back, Home, Play/Pause):
+    /// its key code, and the timer that sends the long press.
+    @State private var heldShortcut: (code: UInt16, key: RemoteKey)?
+    @State private var holdTimer: Task<Void, Never>?
+    @State private var longPressSent = false
     @State private var unlight: Task<Void, Never>?
     @State private var pressedArrow: RemoteKey?
     @State private var unpress: Task<Void, Never>?
@@ -348,6 +353,10 @@ struct RemoteView: View {
                     KeyboardSheet(model: model, confirm: confirm)
                         .padding(.top, 14)
                 }
+                Expander(open: model.showingApps, animation: expandAnimation) {
+                    AppDrawer(model: model, opened: opened)
+                        .padding(.top, 14)
+                }
             }
         }
         .environment(\.litKey, litKey)
@@ -357,7 +366,10 @@ struct RemoteView: View {
         .onReceive(open) { open in
             if open { startKeyboard() } else { stopKeyboard() }
         }
-        .onChange(of: model.settings.current.id) { closeSheet() }
+        .onChange(of: model.settings.current.id) {
+            closeSheet()
+            setApps(false)
+        }
         .task(id: sent) {
             guard sent != nil else { return }
             try? await Task.sleep(for: .milliseconds(1600))
@@ -378,6 +390,11 @@ struct RemoteView: View {
 
     private func setTyping(_ open: Bool) {
         withAnimation(expandAnimation) { model.typing = open }
+    }
+
+    private func setApps(_ open: Bool) {
+        guard model.showingApps != open else { return }
+        withAnimation(expandAnimation) { model.showingApps = open }
     }
 
     // MARK: Row 1
@@ -460,7 +477,7 @@ struct RemoteView: View {
     /// Covers row 1: the typing confirmation, or an error.
     @ViewBuilder
     private var banner: some View {
-        if let message = model.error ?? sent.map({ "Sent “\($0)”" }) {
+        if let message = model.error ?? sent {
             let failed = model.error != nil
             HStack(spacing: 10) {
                 symbol(failed ? "exclamationmark" : "checkmark", 11)
@@ -544,6 +561,39 @@ struct RemoteView: View {
         }
     }
 
+    private func beginHold(_ key: RemoteKey, code: UInt16) {
+        // A second long-press key before the first is released: the first was a tap.
+        if let held = heldShortcut, !longPressSent { model.press(held.key) }
+        endHold()
+        heldShortcut = (code, key)
+        unlight?.cancel()
+        unlight = nil
+        litKey = key
+        holdTimer = Task {
+            try? await Task.sleep(for: .milliseconds(400))
+            if Task.isCancelled { return }
+            longPressSent = true
+            model.press(key, long: true)
+        }
+    }
+
+    /// A key's release: ends a held shortcut, sending its tap if it wasn't held long.
+    private func release(_ event: NSEvent) -> Bool {
+        guard let held = heldShortcut, held.code == event.keyCode else { return false }
+        if !longPressSent { model.press(held.key) }
+        endHold()
+        light(held.key)
+        return true
+    }
+
+    private func endHold() {
+        holdTimer?.cancel()
+        holdTimer = nil
+        if let held = heldShortcut, litKey == held.key { litKey = nil }
+        heldShortcut = nil
+        longPressSent = false
+    }
+
     private func light(_ key: RemoteKey) {
         unlight?.cancel()
         litKey = key
@@ -600,7 +650,8 @@ struct RemoteView: View {
         }
     }
 
-    /// Keyboard and volume, used less, as plain icons that light only while pressed.
+    /// Keyboard, volume and the app drawer, used less, as plain icons that light only
+    /// while pressed.
     private var bottomRow: some View {
         HStack(spacing: 0) {
             Button { setTyping(!typing) } label: {
@@ -619,6 +670,14 @@ struct RemoteView: View {
             HoldButton(model: model, key: .volumeUp, label: "Volume up") {
                 symbol("speaker.plus.fill", Glyph.small).modifier(QuietKey())
             }
+            Button { setApps(!model.showingApps) } label: {
+                symbol(model.showingApps ? "xmark.circle.fill" : "square.grid.2x2.fill", Glyph.small)
+                    .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace.downUp))
+                    .modifier(QuietKey())
+            }
+            .buttonStyle(GlassButtonStyle())
+            .accessibilityLabel(model.showingApps ? "Close apps" : "Apps")
+            .help(model.showingApps ? "Close apps (Esc)" : "Apps (A)")
         }
     }
 
@@ -636,19 +695,26 @@ struct RemoteView: View {
 
     private func confirm(_ text: String) {
         closeSheet()
-        if !text.isEmpty { sent = text }
+        if !text.isEmpty { sent = "Sent “\(text)”" }
+    }
+
+    private func opened(_ app: TVApp) {
+        setApps(false)
+        sent = "Opened \(app.title)"
     }
 
     private func startKeyboard() {
         stopKeyboard()
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            MainActor.assumeIsolated { handle(event) } ? nil : event
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { event in
+            MainActor.assumeIsolated { event.type == .keyUp ? release(event) : handle(event) } ? nil : event
         }
     }
 
     private func stopKeyboard() {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
+        // Closing the remote mid-hold sends nothing: the key's release won't arrive.
+        endHold()
     }
 
     /// Returns true if the event was used.
@@ -668,6 +734,8 @@ struct RemoteView: View {
         if plain && event.keyCode == 53 && model.recordingShortcut == nil && !composing {
             if typing && !inSettings {
                 closeSheet()
+            } else if model.showingApps && !inSettings {
+                setApps(false)
             } else if model.showingSettings {
                 model.error = nil
                 model.showingSettings = false
@@ -687,7 +755,17 @@ struct RemoteView: View {
             if !event.isARepeat { setTyping(!typing) }
             return true
         }
+        if action == .apps {
+            if !event.isARepeat { setApps(!model.showingApps) }
+            return true
+        }
         guard let key = action.key else { return false }
+        // Like the on-screen buttons: a tap sends on release, a hold sends a long press.
+        // Not with ⌘: AppKit doesn't deliver the key's release while ⌘ is down.
+        if key.hold == .longPress && !event.modifierFlags.contains(.command) {
+            if !event.isARepeat { beginHold(key, code: event.keyCode) }
+            return true
+        }
         light(key)
         // Key repeat only for arrows and volume, and never faster than the TV replies.
         if !event.isARepeat || (key.hold == .repeats && !model.isBusy) { model.press(key) }
