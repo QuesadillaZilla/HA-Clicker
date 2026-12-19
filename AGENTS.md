@@ -166,6 +166,6 @@ Results on the owner's TV (Chromecast-class Google TV):
    https://quesadillazilla.github.io/HA-Clicker/ (Pages from `main` `/docs`), and release
    `v1.0.0` carries `HA-Clicker-1.0.0.dmg`. For the next release: bump the version in
    `Resources/Info.plist`, add its CHANGELOG section, commit, run `./release.sh`, then
-   `gh release create` as it prints. The app isn't notarized (no paid Apple account).
+   `gh release create` as it prints. The app isn’t notarized.
 4. HANDOFF.md's "Not yet verified" list: several 1.0 features were never seen on a real
    screen (first-run welcome, Test Connection against a real server, About).
