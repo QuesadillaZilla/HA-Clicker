@@ -19,7 +19,7 @@ AppKit app with no dependencies, targeting macOS 26 (Liquid Glass), Swift 6 lang
 
 - Bundle ID `io.github.quesadillazilla.haclicker`, version 1.0.0 (not yet released).
 - Open source, GPL-3.0. The repository is `github.com/QuesadillaZilla/HA-Clicker`
-  (`origin`, private for now). Commits are authored as QuesadillaZilla with GitHub's
+  (`origin`, public). Commits are authored as QuesadillaZilla with GitHub's
   noreply address (set in this repo's git config); the owner's real name must not
   appear anywhere in the project, its history or its images.
 - Everything in `Sources/HAClicker/` is one module; HANDOFF.md has a file-by-file table.
@@ -162,7 +162,7 @@ Results on the owner's TV (Chromecast-class Google TV):
    arrow is held by batching presses with `remote.send_command`'s `num_repeats` and a
    short `delay_secs`, as `.deleteMany` already does. Long presses can't do this: Home Assistant only holds for a fixed
    time, which overshoots.
-3. **Publishing**: make the repository public, turn on Pages for `docs/`, run
+3. **Publishing**: turn on Pages for `docs/`, run
    `./release.sh` and upload the DMG. `dist/` still holds an old `TV-Remote-1.0.0.dmg`
    from before the rename; delete it before releasing.
 4. HANDOFF.md's "Not yet verified" list: several 1.0 features were never seen on a real
