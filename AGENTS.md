@@ -162,7 +162,7 @@ Results on the owner's TV (Chromecast-class Google TV):
    arrow is held by batching presses with `remote.send_command`'s `num_repeats` and a
    short `delay_secs`, as `.deleteMany` already does. Long presses can't do this: Home Assistant only holds for a fixed
    time, which overshoots.
-3. **Publishing**: turn on Pages for `docs/`, run
+3. **Publishing**: the page is live at https://quesadillazilla.github.io/HA-Clicker/ (Pages from `main` `/docs`). Still to do: run
    `./release.sh` and upload the DMG. `dist/` still holds an old `TV-Remote-1.0.0.dmg`
    from before the rename; delete it before releasing.
 4. HANDOFF.md's "Not yet verified" list: several 1.0 features were never seen on a real
